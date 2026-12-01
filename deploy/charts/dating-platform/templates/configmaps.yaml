@@ -1,0 +1,13 @@
+{{- range $name, $workload := .Values.workloads }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-config
+  labels:
+    {{- include "dating.labels" $ | nindent 4 }}
+    app.kubernetes.io/name: {{ $name }}
+data:
+  config.yaml: |
+    {{- include "dating.config" (dict "name" $name "workload" $workload "root" $) | nindent 4 }}
+{{- end }}

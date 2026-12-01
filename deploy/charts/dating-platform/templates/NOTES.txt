@@ -1,0 +1,7 @@
+The dating platform scaffold has been rendered with {{ len .Values.workloads }} independently deployable processes.
+The chart uses {{ len .Values.images }} module images. Override workloads.<name>.image.tag to release a single process.
+
+Provision runtime secrets before applying workloads. Configure reachable dependency addresses and DSNs in your environment-specific values and secret store.
+Public application and private administration traffic have separate namespace-based NetworkPolicies.
+Workers remain inactive until their handlers and dependency configuration are supplied.
+Capacity targets require workload and failure testing; replica defaults are deployment starting points.

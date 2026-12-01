@@ -1,0 +1,56 @@
+name: Architecture checks
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    env:
+      GOPRIVATE: github.com/99xiangqin/dating-shared
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+          cache: true
+      - name: Configure access to private modules
+        env:
+          SHARED_READ_TOKEN: ${{ secrets.SHARED_READ_TOKEN }}
+        run: |
+          if [ -n "$SHARED_READ_TOKEN" ]; then
+            git config --global url."https://x-access-token:${SHARED_READ_TOKEN}@github.com/".insteadOf https://github.com/
+          fi
+      - run: go mod download
+      - name: Formatting
+        run: test -z "$(gofmt -l $(git ls-files '*.go'))"
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+      - name: Build all entry points
+        run: go build ./...
+
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4.3.0
+        with:
+          version: v3.17.3
+      - run: bash deploy/validate.sh
+
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/alicloud
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.11.4
+      - run: terraform fmt -check
+      - run: terraform init -backend=false -input=false
+      - run: terraform validate

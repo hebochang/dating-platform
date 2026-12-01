@@ -1,0 +1,10 @@
+groups:
+  - name: platform-health
+    rules:
+      - alert: DatingServiceDown
+        expr: up{job="dating-services"} == 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Service metrics unavailable for {{ $labels.instance }}"
+          description: "Check whether its Compose profile is enabled, then inspect its readiness and logs."

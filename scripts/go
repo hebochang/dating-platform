@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+version=1.27.4
+if [[ -x "$root/.tools/go/bin/go" ]]; then exec "$root/.tools/go/bin/go" "$@"; fi
+if command -v go >/dev/null && [[ "$(go version)" == *" go$version "* ]]; then exec go "$@"; fi
+python3 "$root/scripts/bootstrap-go.py" "$version"
+exec "$root/.tools/go/bin/go" "$@"

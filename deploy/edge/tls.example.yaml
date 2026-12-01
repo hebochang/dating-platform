@@ -1,0 +1,10 @@
+apiVersion: apisix.apache.org/v2
+kind: ApisixTls
+metadata:
+  name: dating-public
+  namespace: dating
+spec:
+  hosts: [api.example.com]
+  secret:
+    name: dating-public-tls
+    namespace: dating

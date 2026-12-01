@@ -1,0 +1,180 @@
+image:
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+images:
+  account: {repository: dating-account, tag: "local"}
+  interaction: {repository: dating-interaction, tag: "local"}
+  verification: {repository: dating-verification, tag: "local"}
+  gateway: {repository: dating-gateway, tag: "local"}
+  workers: {repository: dating-workers, tag: "local"}
+
+
+mode: pro
+secretName: dating-runtime-secrets
+adminSecretName: dating-admin-secrets
+serviceAccountName: dating-platform
+auth:
+  issuer: 99xiangqin
+  audience: dating-app
+  adminAudience: dating-admin
+
+tls:
+  enabled: true
+  issuerName: dating-internal-ca
+  createCertificates: false
+
+websocket:
+  allowedOrigins: []
+  maxConnections: 20000
+  maxMessageBytes: 16384
+  heartbeatSeconds: 30
+  authTimeoutSeconds: 5
+
+rpcServices:
+  account: account-rpc
+  profile: account-rpc
+  discovery: account-rpc
+  interaction: interaction-rpc
+  inbox: interaction-rpc
+  game: interaction-rpc
+  verification: verification-rpc
+  moderation: verification-rpc
+discovery:
+  kubernetes: true
+  timeoutMs: 2000
+
+dependencies:
+  mysql:
+    enabled: false
+    dsnEnv: MYSQL_DSN
+    maxOpen: 40
+    maxIdle: 10
+  redis:
+    enabled: false
+    address: redis.private.example:6379
+    passwordEnv: REDIS_PASSWORD
+    tls: true
+  kafka:
+    enabled: false
+    brokers: [kafka.private.example:9093]
+    topic: dating.events
+    tls: true
+    usernameEnv: KAFKA_USERNAME
+    passwordEnv: KAFKA_PASSWORD
+
+telemetry:
+  enabled: false
+  endpoint: otel-collector.observability.svc.cluster.local:4317
+  sampler: 0.1
+
+replicaCount: 3
+terminationGracePeriodSeconds: 60
+resources:
+  requests: {cpu: "250m", memory: "256Mi"}
+  limits: {cpu: "2", memory: "1Gi"}
+
+autoscaling:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 12
+  targetCPUUtilizationPercentage: 65
+
+podDisruptionBudget:
+  enabled: true
+  maxUnavailable: 1
+
+topologySpread:
+  enabled: true
+  whenUnsatisfiable: DoNotSchedule
+
+networkPolicy:
+  enabled: true
+  edgeNamespace: ingress
+  adminNamespace: operations
+  monitoringNamespace: observability
+  # Permit Pod-to-Kubernetes-API discovery. NetworkPolicy cannot select a cloud
+  # control-plane IP by DNS; restrict this CIDR to the actual private endpoint.
+  controlPlaneCIDR: "0.0.0.0/0"
+
+serviceMonitor:
+  enabled: false
+  labels: {}
+
+rollouts:
+  enabled: false
+
+keda:
+  enabled: false
+  # Existing TriggerAuthentication, owned by the platform team.
+  authenticationRef: dating-kafka
+  bootstrapServers: kafka.private.example:9093
+  lagThreshold: "5000"
+  maxReplicaCount: 24
+
+workloads:
+  app-api:
+    module: gateway
+    role: api
+    nodePool: api
+  admin-api:
+    module: gateway
+    role: admin
+    backends: [moderation]
+    nodePool: api
+  ws-gateway:
+    module: gateway
+    role: websocket
+    backends: [interaction, game]
+    nodePool: realtime
+    terminationGracePeriodSeconds: 180
+    resources:
+      requests: {cpu: "1", memory: "1Gi"}
+      limits: {cpu: "4", memory: "4Gi"}
+    autoscaling:
+      minReplicas: 6
+      maxReplicas: 60
+  account-rpc:
+    module: account
+    role: rpc
+    domain: account
+  interaction-rpc:
+    module: interaction
+    role: rpc
+    domain: interaction
+    secretName: dating-interaction-secrets
+    additionalDSNEnvs: [INBOX_MYSQL_DSN, GAME_MYSQL_DSN]
+  verification-rpc:
+    module: verification
+    role: rpc
+    domain: verification
+  outbox-relay:
+    module: workers
+    role: worker
+    nodePool: worker
+    workerKind: outbox
+    workerEnabled: false
+  notification-worker:
+    module: workers
+    role: worker
+    nodePool: worker
+    workerKind: notification
+    workerEnabled: false
+    kafkaTopic: dating.notifications
+    consumerGroup: dating-notification-v1
+  index-worker:
+    module: workers
+    role: worker
+    nodePool: worker
+    workerKind: index
+    workerEnabled: false
+    kafkaTopic: dating.search
+    consumerGroup: dating-index-v1
+  analytics-worker:
+    module: workers
+    role: worker
+    nodePool: worker
+    workerKind: analytics
+    workerEnabled: false
+    kafkaTopic: dating.analytics
+    consumerGroup: dating-analytics-v1

@@ -1,0 +1,405 @@
+name: dating-app-server
+
+x-runtime: &runtime
+  init: true
+  restart: unless-stopped
+  environment: &runtime-env
+    GOMAXPROCS: "1"
+    GOMEMLIMIT: 48MiB
+    LOCAL_MYSQL_ENABLED: ${LOCAL_MYSQL_ENABLED:-false}
+    LOCAL_REDIS_ENABLED: ${LOCAL_REDIS_ENABLED:-false}
+    LOCAL_OTLP_ENDPOINT: ${LOCAL_OTLP_ENDPOINT:-}
+    LOCAL_OUTBOX_ENABLED: ${LOCAL_OUTBOX_ENABLED:-false}
+    APP_JWT_SECRET: ${APP_JWT_SECRET:?Generate deploy/.env using the setup command in deploy/README.md}
+    ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:?Generate deploy/.env using the setup command in deploy/README.md}
+    RPC_SHARED_SECRET: ${RPC_SHARED_SECRET:?Generate deploy/.env using the setup command in deploy/README.md}
+    MYSQL_DSN: dating:${MYSQL_PASSWORD:-local-development-only}@tcp(mysql:3306)/dating_core?parseTime=true&charset=utf8mb4
+    REDIS_PASSWORD: ${REDIS_PASSWORD:-local-development-only}
+  networks: [platform]
+
+x-account: &account
+  image: dating-account:local
+  build:
+    context: ../../dating-account
+    additional_contexts:
+      shared: ../../dating-shared
+
+x-interaction: &interaction
+  image: dating-interaction:local
+  build:
+    context: ../../dating-interaction
+    additional_contexts:
+      shared: ../../dating-shared
+
+x-verification: &verification
+  image: dating-verification:local
+  build:
+    context: ../../dating-verification
+    additional_contexts:
+      shared: ../../dating-shared
+
+x-gateway: &gateway
+  image: dating-gateway:local
+  build:
+    context: ../../dating-gateway
+    additional_contexts:
+      shared: ../../dating-shared
+
+x-workers: &workers
+  image: dating-workers:local
+  build:
+    context: ../../dating-workers
+    additional_contexts:
+      shared: ../../dating-shared
+
+services:
+  app-api:
+    <<: [*gateway, *runtime]
+    profiles: [apps]
+    command: ["-f", "/app/config.yaml"]
+    ports: ["127.0.0.1:${DATING_APP_PORT:-8080}:8080", "127.0.0.1:9091:9091"]
+    volumes: ["./local/configs/app-api.yaml:/app/config.yaml:ro"]
+
+  admin-api:
+    <<: [*gateway, *runtime]
+    profiles: [apps]
+    command: ["-f", "/app/config.yaml"]
+    ports: ["127.0.0.1:8083:8080"]
+    volumes: ["./local/configs/admin-api.yaml:/app/config.yaml:ro"]
+
+  ws-gateway:
+    <<: [*gateway, *runtime]
+    profiles: [apps]
+    command: ["-f", "/app/config.yaml"]
+    ports: ["127.0.0.1:8082:8080"]
+    volumes: ["./local/configs/ws-gateway.yaml:/app/config.yaml:ro"]
+
+  account-rpc:
+    <<: [*account, *runtime]
+    profiles: [apps]
+    command: ["-f", "/app/config.yaml"]
+    volumes: ["./local/configs/account-rpc.yaml:/app/config.yaml:ro"]
+
+  interaction-rpc:
+    <<: [*interaction, *runtime]
+    profiles: [apps]
+    command: ["-f", "/app/config.yaml"]
+    environment:
+      <<: *runtime-env
+      MYSQL_DSN: dating:${MYSQL_PASSWORD:-local-development-only}@tcp(mysql:3306)/dating_interaction?parseTime=true&charset=utf8mb4
+      INBOX_MYSQL_DSN: dating:${MYSQL_PASSWORD:-local-development-only}@tcp(mysql:3306)/dating_core?parseTime=true&charset=utf8mb4
+      GAME_MYSQL_DSN: dating:${MYSQL_PASSWORD:-local-development-only}@tcp(mysql:3306)/dating_game?parseTime=true&charset=utf8mb4
+    volumes: ["./local/configs/interaction-rpc.yaml:/app/config.yaml:ro"]
+
+  verification-rpc:
+    <<: [*verification, *runtime]
+    profiles: [apps]
+    command: ["-f", "/app/config.yaml"]
+    volumes: ["./local/configs/verification-rpc.yaml:/app/config.yaml:ro"]
+
+  outbox-relay:
+    <<: [*workers, *runtime]
+    profiles: [workers]
+    command: ["-f", "/app/config.yaml"]
+    volumes: ["./local/configs/outbox-relay.yaml:/app/config.yaml:ro"]
+
+  notification-worker:
+    <<: [*workers, *runtime]
+    profiles: [workers]
+    command: ["-f", "/app/config.yaml"]
+    volumes: ["./local/configs/notification-worker.yaml:/app/config.yaml:ro"]
+
+  index-worker:
+    <<: [*workers, *runtime]
+    profiles: [workers]
+    command: ["-f", "/app/config.yaml"]
+    volumes: ["./local/configs/index-worker.yaml:/app/config.yaml:ro"]
+
+  analytics-worker:
+    <<: [*workers, *runtime]
+    profiles: [workers]
+    command: ["-f", "/app/config.yaml"]
+    volumes: ["./local/configs/analytics-worker.yaml:/app/config.yaml:ro"]
+
+  mysql:
+    image: mysql:8.4@sha256:b3b90af2a6552ae30c266fdb7d5dd55f3afb72404bb78d37fe8a23eb857fd3fb
+    command: ["--innodb-buffer-pool-size=64M", "--performance-schema=OFF", "--max-connections=90", "--mysqlx=OFF"]
+    profiles: [infra]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root-local-development-only}
+      MYSQL_DATABASE: dating_core
+      MYSQL_USER: dating
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-local-development-only}
+    ports: ["127.0.0.1:13306:3306"]
+    volumes: ["mysql-data:/var/lib/mysql", "./local/mysql/init.sql:/docker-entrypoint-initdb.d/01-databases.sql:ro"]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [platform]
+
+  redis:
+    image: redis:7-alpine@sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf
+    profiles: [infra]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-local-development-only}
+    command: ["sh", "-c", "exec redis-server --appendonly yes --requirepass \"$$REDIS_PASSWORD\""]
+    ports: ["127.0.0.1:16379:6379"]
+    volumes: ["redis-data:/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks: [platform]
+
+  kafka:
+    image: apache/kafka:4.1.1
+    profiles: [infra]
+    ports: ["127.0.0.1:19092:19092"]
+    environment:
+      KAFKA_HEAP_OPTS: "-Xms64m -Xmx256m -XX:ActiveProcessorCount=2"
+      KAFKA_LOG_CLEANER_DEDUPE_BUFFER_SIZE: 8388608
+      KAFKA_NUM_NETWORK_THREADS: 2
+      KAFKA_NUM_IO_THREADS: 2
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:19092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      CLUSTER_ID: NnOEjZa9T2Cq3mUBq7a3bQ
+    volumes: ["kafka-data:/var/lib/kafka/data"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo >/dev/tcp/localhost/9092"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    networks: [platform]
+
+  kafka-init:
+    image: dating-kafka-init:local
+    build:
+      context: ..
+      dockerfile: deploy/local/kafka/Dockerfile
+      additional_contexts:
+        shared: ../../dating-shared
+    profiles: [infra]
+    depends_on:
+      kafka: {condition: service_healthy}
+    networks: [platform]
+
+  objectstore:
+    image: chrislusf/seaweedfs:3.85
+    profiles: [infra]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        printf '{"identities":[{"name":"local","credentials":[{"accessKey":"localadmin","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' "$$S3_SECRET_KEY" > /tmp/s3.json
+        exec weed server -dir=/data -ip=objectstore -s3 -s3.config=/tmp/s3.json
+    environment:
+      GOMAXPROCS: 2
+      S3_SECRET_KEY: ${OBJECT_STORAGE_PASSWORD:-local-development-only}
+    ports: ["127.0.0.1:19000:8333", "127.0.0.1:19001:8888"]
+    volumes: ["object-data:/data"]
+    networks: [platform]
+
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.17
+    profiles: [edge]
+    command:
+      - /usr/local/bin/etcd
+      - --name=local
+      - --data-dir=/etcd-data
+      - --listen-client-urls=http://0.0.0.0:2379
+      - --advertise-client-urls=http://etcd:2379
+    environment:
+      GOMAXPROCS: 2
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/etcdctl", "endpoint", "health"]
+      interval: 10s
+      timeout: 4s
+      retries: 8
+    volumes: ["etcd-data:/etcd-data"]
+    networks: [platform]
+
+  apisix:
+    image: apache/apisix:3.12.0-debian
+    profiles: [edge]
+    depends_on:
+      etcd: {condition: service_healthy}
+    ports: ["127.0.0.1:9080:9080", "127.0.0.1:9180:9180"]
+    volumes: ["./local/apisix/config.yaml:/usr/local/apisix/conf/config.yaml:ro"]
+    networks: [platform]
+
+  otel-collector:
+    image: otel/opentelemetry-collector:0.123.0
+    profiles: [observability]
+    restart: unless-stopped
+    mem_limit: 144m
+    environment:
+      GOMEMLIMIT: 96MiB
+      GOMAXPROCS: "2"
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes: ["./local/observability/otel.yaml:/etc/otelcol/config.yaml:ro"]
+    ports: ["127.0.0.1:14317:4317"]
+    networks: [platform]
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    profiles: [observability]
+    restart: unless-stopped
+    mem_limit: 176m
+    environment:
+      GOMEMLIMIT: 116MiB
+      GOMAXPROCS: "2"
+    command: ["--config.file=/etc/prometheus/prometheus.yaml", "--storage.tsdb.retention.time=7d"]
+    ports: ["127.0.0.1:19090:9090"]
+    volumes:
+      - ./local/observability/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
+      - ./local/observability/alerts.yaml:/etc/prometheus/alerts.yaml:ro
+      - prometheus-data:/prometheus
+    networks: [platform]
+
+  grafana:
+    image: grafana/grafana:11.6.0
+    profiles: [observability]
+    restart: unless-stopped
+    mem_limit: 208m
+    ports: ["127.0.0.1:13000:3000"]
+    environment:
+      GOMEMLIMIT: 144MiB
+      GOMAXPROCS: "2"
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-local-development-only}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    volumes:
+      - ./local/observability/grafana-datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
+      - grafana-data:/var/lib/grafana
+    networks: [platform]
+
+  loki:
+    image: grafana/loki:3.4.2
+    profiles: [observability]
+    restart: unless-stopped
+    mem_limit: 160m
+    environment:
+      GOMEMLIMIT: 106MiB
+      GOMAXPROCS: "2"
+    command: ["-config.file=/etc/loki/config.yaml"]
+    volumes: ["./local/observability/loki.yaml:/etc/loki/config.yaml:ro", "loki-data:/loki"]
+    networks: [platform]
+
+  tempo:
+    image: grafana/tempo:2.7.2
+    profiles: [observability]
+    restart: unless-stopped
+    mem_limit: 160m
+    environment:
+      GOMEMLIMIT: 106MiB
+      GOMAXPROCS: "2"
+    command: ["-config.file=/etc/tempo/config.yaml"]
+    volumes: ["./local/observability/tempo.yaml:/etc/tempo/config.yaml:ro", "tempo-data:/var/tempo"]
+    networks: [platform]
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.17.4
+    profiles: [data]
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      xpack.ml.enabled: "false"
+      ingest.geoip.downloader.enabled: "false"
+      ES_JAVA_OPTS: -Xms192m -Xmx192m -XX:ActiveProcessorCount=1 -XX:-AlwaysPreTouch
+    mem_limit: 448m
+    cpus: 1
+    ports: ["127.0.0.1:19200:9200"]
+    volumes: ["search-data:/usr/share/elasticsearch/data"]
+    networks: [platform]
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.9.4.3
+    profiles: [data]
+    environment:
+      CLICKHOUSE_DB: dating_analytics
+      CLICKHOUSE_USER: dating
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-local-development-only}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    ports: ["127.0.0.1:18123:8123"]
+    mem_limit: 640m
+    cpus: 1
+    volumes:
+      - analytics-data:/var/lib/clickhouse
+      - ./local/clickhouse/development.xml:/etc/clickhouse-server/config.d/development.xml:ro
+    networks: [platform]
+
+  flink-jobmanager:
+    image: flink:1.20.1-scala_2.12-java17
+    profiles: [data]
+    command: jobmanager
+    mem_limit: 384m
+    cpus: 1
+    ports: ["127.0.0.1:18088:8081"]
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        jobmanager.memory.process.size: 320m
+        jobmanager.memory.jvm-metaspace.size: 128m
+        jobmanager.memory.jvm-overhead.min: 32m
+        jobmanager.memory.jvm-overhead.max: 32m
+        jobmanager.memory.off-heap.size: 32m
+        env.java.opts.all: -XX:ActiveProcessorCount=1
+        execution.checkpointing.interval: 60s
+        execution.checkpointing.mode: EXACTLY_ONCE
+    networks: [platform]
+
+  flink-taskmanager:
+    image: flink:1.20.1-scala_2.12-java17
+    profiles: [data]
+    command: taskmanager
+    mem_limit: 448m
+    cpus: 1
+    depends_on: [flink-jobmanager]
+    environment:
+      FLINK_PROPERTIES: |
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.numberOfTaskSlots: 1
+        taskmanager.memory.process.size: 384m
+        taskmanager.memory.jvm-metaspace.size: 128m
+        taskmanager.memory.jvm-overhead.min: 32m
+        taskmanager.memory.jvm-overhead.max: 32m
+        taskmanager.memory.framework.heap.size: 32m
+        taskmanager.memory.framework.off-heap.size: 32m
+        taskmanager.memory.managed.size: 32m
+        taskmanager.memory.network.min: 16m
+        taskmanager.memory.network.max: 16m
+        env.java.opts.all: -XX:ActiveProcessorCount=1
+    networks: [platform]
+
+networks:
+  platform:
+    driver: bridge
+
+volumes:
+  mysql-data:
+  redis-data:
+  kafka-data:
+  object-data:
+  etcd-data:
+  prometheus-data:
+  grafana-data:
+  loki-data:
+  tempo-data:
+  search-data:
+  analytics-data:

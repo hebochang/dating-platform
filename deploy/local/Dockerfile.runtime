@@ -1,0 +1,8 @@
+FROM scratch
+COPY ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY server /app/server
+WORKDIR /app
+USER 10001:10001
+EXPOSE 8080 8081 9091 9393
+ENTRYPOINT ["/app/server"]
+CMD ["-f", "/app/config.yaml"]

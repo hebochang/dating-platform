@@ -1,0 +1,68 @@
+{{- range $name, $workload := .Values.workloads }}
+{{- if $.Values.podDisruptionBudget.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+spec:
+  maxUnavailable: {{ $.Values.podDisruptionBudget.maxUnavailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      app.kubernetes.io/name: {{ $name }}
+{{- end }}
+{{- if and $.Values.autoscaling.enabled (not (and $.Values.keda.enabled (hasKey $workload "consumerGroup"))) }}
+{{- $scaling := default dict $workload.autoscaling }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}
+spec:
+  scaleTargetRef:
+    apiVersion: {{ ternary "argoproj.io/v1alpha1" "apps/v1" $.Values.rollouts.enabled }}
+    kind: {{ ternary "Rollout" "Deployment" $.Values.rollouts.enabled }}
+    name: {{ $name }}
+  minReplicas: {{ default $.Values.autoscaling.minReplicas $scaling.minReplicas }}
+  maxReplicas: {{ default $.Values.autoscaling.maxReplicas $scaling.maxReplicas }}
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+        - {type: Percent, value: 10, periodSeconds: 60}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $.Values.autoscaling.targetCPUUtilizationPercentage }}
+{{- end }}
+{{- if and $.Values.keda.enabled (hasKey $workload "consumerGroup") }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $name }}
+spec:
+  scaleTargetRef:
+    name: {{ $name }}
+    kind: {{ ternary "Rollout" "Deployment" $.Values.rollouts.enabled }}
+    apiVersion: {{ ternary "argoproj.io/v1alpha1" "apps/v1" $.Values.rollouts.enabled }}
+  minReplicaCount: 3
+  maxReplicaCount: {{ $.Values.keda.maxReplicaCount }}
+  cooldownPeriod: 300
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: {{ $.Values.keda.bootstrapServers | quote }}
+        consumerGroup: {{ $workload.consumerGroup | quote }}
+        topic: {{ $workload.kafkaTopic | quote }}
+        lagThreshold: {{ $.Values.keda.lagThreshold | quote }}
+        offsetResetPolicy: earliest
+        allowIdleConsumers: "false"
+      authenticationRef:
+        name: {{ required "keda.authenticationRef is required when KEDA is enabled" $.Values.keda.authenticationRef }}
+{{- end }}
+{{- end }}

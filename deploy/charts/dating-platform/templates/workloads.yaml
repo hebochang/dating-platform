@@ -1,0 +1,117 @@
+{{- range $name, $workload := .Values.workloads }}
+{{- $image := index $.Values.images $workload.module }}
+{{- $override := default dict $workload.image }}
+---
+apiVersion: {{ ternary "argoproj.io/v1alpha1" "apps/v1" $.Values.rollouts.enabled }}
+kind: {{ ternary "Rollout" "Deployment" $.Values.rollouts.enabled }}
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "dating.labels" $ | nindent 4 }}
+    app.kubernetes.io/name: {{ $name }}
+spec:
+  replicas: {{ default $.Values.replicaCount $workload.replicaCount }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      app.kubernetes.io/name: {{ $name }}
+  strategy:
+    {{- if $.Values.rollouts.enabled }}
+    canary:
+      maxSurge: 25%
+      maxUnavailable: 0
+      steps:
+        - setWeight: 10
+        - pause: {duration: 120s}
+        - setWeight: 50
+        - pause: {duration: 300s}
+    {{- else }}
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+    {{- end }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ $.Release.Name }}
+        app.kubernetes.io/name: {{ $name }}
+        app.kubernetes.io/part-of: dating-platform
+      annotations:
+        checksum/config: {{ include "dating.config" (dict "name" $name "workload" $workload "root" $) | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9393"
+        prometheus.io/path: /metrics
+    spec:
+      serviceAccountName: {{ $.Values.serviceAccountName }}
+      nodeSelector:
+        workload.class: {{ default "api" $workload.nodePool }}
+      terminationGracePeriodSeconds: {{ default $.Values.terminationGracePeriodSeconds $workload.terminationGracePeriodSeconds }}
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      {{- if $.Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: {{ $.Values.topologySpread.whenUnsatisfiable }}
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ $.Release.Name }}
+              app.kubernetes.io/name: {{ $name }}
+      {{- end }}
+      containers:
+        - name: server
+          image: {{ printf "%s:%s" (default $image.repository $override.repository) (default $image.tag $override.tag) | quote }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          args: ["-f", "/app/config.yaml"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          envFrom:
+            - secretRef:
+                name: {{ default (ternary $.Values.adminSecretName $.Values.secretName (eq $workload.role "admin")) $workload.secretName }}
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: grpc, containerPort: 8081}
+            - {name: management, containerPort: 9091}
+            - {name: metrics, containerPort: 9393}
+          startupProbe:
+            httpGet: {path: /healthz, port: management}
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /readyz, port: management}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: {path: /healthz, port: management}
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources:
+            {{- toYaml (default $.Values.resources $workload.resources) | nindent 12 }}
+          volumeMounts:
+            - {name: config, mountPath: /app/config.yaml, subPath: config.yaml, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+            {{- if $.Values.tls.enabled }}
+            - {name: tls, mountPath: /var/run/dating-tls, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: config
+          configMap: {name: {{ $name }}-config}
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+        {{- if $.Values.tls.enabled }}
+        - name: tls
+          secret:
+            secretName: {{ default (printf "%s-tls" $name) $workload.tlsSecretName }}
+        {{- end }}
+{{- end }}

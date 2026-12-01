@@ -1,0 +1,20 @@
+{
+  "uri": "/v1/ws",
+  "priority": 100,
+  "name": "dating-websocket",
+  "enable_websocket": true,
+  "plugins": {
+    "limit-conn": {
+      "conn": 40,
+      "burst": 20,
+      "default_conn_delay": 0.1,
+      "key": "remote_addr",
+      "rejected_code": 429
+    }
+  },
+  "upstream": {
+    "type": "roundrobin",
+    "nodes": {"ws-gateway:8080": 1},
+    "timeout": {"connect": 2, "send": 60, "read": 60}
+  }
+}

@@ -1,0 +1,70 @@
+# Endpoint and ownership contract. Reserved example domains are intentional.
+# This inventory does not activate business integrations.
+version: 1
+services:
+  primaryDatabase:
+    implementation: PolarDB-X Enterprise
+    provisioning: infra/alicloud
+    topology: three-availability-zones
+    environments: [MYSQL_DSN, INBOX_MYSQL_DSN, GAME_MYSQL_DSN]
+    databases: [dating_core, dating_interaction, dating_game]
+    connection: "user:password@tcp(private-db:3306)/database?parseTime=true&tls=true"
+  redis:
+    implementation: Tair SCM cluster
+    provisioning: infra/alicloud
+    purposes: [profile-cache, presence-route, rate-limit]
+    environments: [REDIS_PASSWORD]
+    tls: true
+  kafka:
+    implementation: Alibaba Cloud Message Queue for Apache Kafka
+    provisioning: infra/alicloud
+    topology: three-availability-zones
+    environments: [KAFKA_USERNAME, KAFKA_PASSWORD]
+    expectedReplicationFactor: 3
+    expectedMinISR: 2
+    producerAcks: all
+    orderingKeys: [conversation_id, room_id]
+  objectStorage:
+    implementation: OSS
+    provisioning: infra/alicloud
+    buckets: [media, quarantine, evidence, backups]
+    authentication: ACK RRSA workload identity
+  search:
+    implementation: Elasticsearch
+    endpoint: https://search.private.example:9200
+    authenticationSecret: dating/prod/search-api-key
+    provisioning: infra/alicloud/data-services.tf
+    status: enable-search-variable-and-fill-created-endpoint
+  analytics:
+    implementation: ClickHouse
+    endpoint: https://analytics.private.example:8443
+    authenticationSecret: dating/prod/analytics-password
+    provisioning: infra/alicloud/data-services.tf
+    status: enable-analytics-variable-and-fill-created-endpoint
+  streamProcessing:
+    implementation: Flink
+    checkpointLocation: oss://REPLACE_WITH_BACKUP_BUCKET/flink/checkpoints
+    provisioning: infra/alicloud/data-services.tf
+    status: enable-stream-processing-variable-business-jobs-unimplemented
+  mediaDelivery:
+    implementation: Alibaba Cloud CDN
+    hostname: media.example.com
+    origin: private-media-bucket
+    status: needs-verified-domain-certificate-and-private-origin-authorization
+  secrets:
+    implementation: Alibaba Cloud KMS Secrets Manager
+    kubernetesAdapter: External Secrets Operator
+    secretStore: alicloud-kms
+    status: needs-account-specific-RRSA-role-and-SecretStore
+  verification:
+    implementation: provider-adapter-placeholder
+    purpose: identity-and-education-verification
+    status: business-logic-unimplemented
+  moderation:
+    implementation: provider-adapter-placeholder
+    purpose: text-image-and-report-review
+    status: business-logic-unimplemented
+  notifications:
+    implementation: provider-adapter-placeholder
+    purpose: APNs-and-Android-vendor-push
+    status: business-logic-unimplemented

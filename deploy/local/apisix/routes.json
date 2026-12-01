@@ -1,0 +1,17 @@
+{
+  "uri": "/v1/*",
+  "name": "dating-app-api",
+  "plugins": {
+    "limit-req": {
+      "rate": 50,
+      "burst": 100,
+      "key": "remote_addr",
+      "rejected_code": 429
+    }
+  },
+  "upstream": {
+    "type": "roundrobin",
+    "nodes": {"app-api:8080": 1},
+    "timeout": {"connect": 2, "send": 5, "read": 5}
+  }
+}

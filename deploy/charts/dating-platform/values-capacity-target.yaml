@@ -1,0 +1,13 @@
+# Capacity planning overlay. These replica counts are not measured throughput.
+# Requires verified per-instance 20k-connection safety limits and enough node capacity.
+workloads:
+  ws-gateway:
+    replicaCount: 48
+    autoscaling:
+      minReplicas: 48
+      maxReplicas: 120
+    resources:
+      requests: {cpu: "2", memory: "2Gi"}
+      limits: {cpu: "4", memory: "4Gi"}
+websocket:
+  maxConnections: 20000

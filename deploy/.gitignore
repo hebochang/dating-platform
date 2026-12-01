@@ -1,0 +1,6 @@
+.tools/
+.env
+rendered/
+.certs/
+.srl
+rendered-*.yaml

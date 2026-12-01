@@ -1,0 +1,69 @@
+# Requires APISIX Ingress Controller v2 CRDs and two separate ingress classes.
+# Public controller runs in namespace ingress; private controller runs in operations.
+apiVersion: apisix.apache.org/v2
+kind: ApisixRoute
+metadata:
+  name: dating-public
+  namespace: dating
+spec:
+  ingressClassName: apisix-public
+  http:
+    - name: websocket
+      priority: 100
+      websocket: true
+      match:
+        hosts: [api.example.com]
+        paths: [/v1/ws]
+      backends:
+        - serviceName: ws-gateway
+          servicePort: 8080
+      timeout: {connect: 2s, send: 60s, read: 60s}
+      plugins:
+        - name: limit-conn
+          enable: true
+          config:
+            key: remote_addr
+            conn: 40
+            burst: 20
+            default_conn_delay: 0.1
+            rejected_code: 429
+    - name: application
+      priority: 0
+      match:
+        hosts: [api.example.com]
+        paths: [/v1/*]
+      backends:
+        - serviceName: app-api
+          servicePort: 8080
+      plugins:
+        - name: limit-req
+          enable: true
+          config:
+            key: remote_addr
+            rate: 200
+            burst: 400
+            rejected_code: 429
+---
+apiVersion: apisix.apache.org/v2
+kind: ApisixRoute
+metadata:
+  name: dating-private-admin
+  namespace: dating
+spec:
+  ingressClassName: apisix-private
+  http:
+    - name: administration
+      match:
+        hosts: [admin.internal.example.com]
+        paths: [/v1/admin/*]
+      backends:
+        - serviceName: admin-api
+          servicePort: 8080
+      plugins:
+        - name: limit-req
+          enable: true
+          config:
+            key: remote_addr
+            rate: 20
+            burst: 40
+            rejected_code: 429

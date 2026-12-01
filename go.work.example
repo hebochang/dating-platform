@@ -1,0 +1,15 @@
+go 1.25.0
+
+toolchain go1.27.4
+
+use (
+	./dating-account
+	./dating-gateway
+	./dating-interaction
+	./dating-platform
+	./dating-shared
+	./dating-verification
+	./dating-workers
+)
+
+replace github.com/99xiangqin/dating-shared v0.1.0 => ./dating-shared

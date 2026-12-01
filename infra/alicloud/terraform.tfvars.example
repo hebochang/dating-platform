@@ -1,0 +1,37 @@
+# Copy to terraform.tfvars and replace account/region-specific values before plan.
+# Supply redis_password via TF_VAR_redis_password, never in this file.
+region = "cn-hangzhou"
+name   = "dating-prod"
+zones = [
+  { id = "cn-hangzhou-g", cidr = "10.40.0.0/22" },
+  { id = "cn-hangzhou-h", cidr = "10.40.4.0/22" },
+  { id = "cn-hangzhou-i", cidr = "10.40.8.0/22" },
+]
+kubernetes_version = "REPLACE_WITH_ACK_SUPPORTED_VERSION"
+ssh_key_name       = "REPLACE_WITH_EXISTING_ECS_KEY_NAME"
+node_pool_instance_types = {
+  api      = ["REPLACE_WITH_AVAILABLE_API_ECS_SKU"]
+  realtime = ["REPLACE_WITH_AVAILABLE_REALTIME_ECS_SKU"]
+  worker   = ["REPLACE_WITH_AVAILABLE_WORKER_ECS_SKU"]
+}
+database_cn_class = "REPLACE_WITH_POLARDBX_CN_SKU"
+database_dn_class = "REPLACE_WITH_POLARDBX_DN_SKU"
+redis_instance_class = "REPLACE_WITH_TAIR_SCM_CLUSTER_SKU"
+bucket_names = {
+  media      = "REPLACE-WITH-GLOBALLY-UNIQUE-MEDIA-BUCKET"
+  quarantine = "REPLACE-WITH-GLOBALLY-UNIQUE-QUARANTINE-BUCKET"
+  evidence   = "REPLACE-WITH-GLOBALLY-UNIQUE-EVIDENCE-BUCKET"
+  backups    = "REPLACE-WITH-GLOBALLY-UNIQUE-BACKUP-BUCKET"
+}
+
+# Optional production managed data services. Supply TF_VAR_search_password
+# through a secret source when enabling search.
+# search = {
+#   version     = "REPLACE_WITH_AVAILABLE_ELASTICSEARCH_VERSION"
+#   data_spec   = "REPLACE_WITH_DATA_NODE_SKU"
+#   master_spec = "REPLACE_WITH_MASTER_NODE_SKU"
+#   kibana_spec = "REPLACE_WITH_KIBANA_NODE_SKU"
+#   disk_gb     = 500
+# }
+# analytics = { class = "C16", groups = 3, storage_gb = 500 }
+# stream_processing = { cpu = 4, memory_gb = 16 }

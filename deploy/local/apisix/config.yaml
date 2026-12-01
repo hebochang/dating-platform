@@ -1,0 +1,22 @@
+apisix:
+  node_listen: 9080
+deployment:
+  role: traditional
+  role_traditional:
+    config_provider: etcd
+  admin:
+    admin_listen:
+      ip: 0.0.0.0
+      port: 9180
+    allow_admin:
+      - 127.0.0.1/32
+      - 172.16.0.0/12
+    admin_key:
+      - name: local-development
+        key: local-apisix-admin-not-for-production
+        role: admin
+  etcd:
+    host:
+      - http://etcd:2379
+nginx_config:
+  worker_processes: 1

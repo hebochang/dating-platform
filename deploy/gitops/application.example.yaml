@@ -1,0 +1,59 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: dating-platform
+  namespace: argocd
+spec:
+  project: dating
+  source:
+    repoURL: https://git.example.com/your-organization/dating-platform.git
+    # Replace with an immutable, reviewed commit SHA.
+    targetRevision: REPLACE_WITH_COMMIT_SHA
+    path: deploy/charts/dating-platform
+    helm:
+      valueFiles: [values.yaml]
+      parameters:
+        - name: images.account.repository
+          value: registry.example.com/dating/dating-account
+        - name: images.account.tag
+          value: REPLACE_WITH_ACCOUNT_COMMIT_SHA
+        - name: images.interaction.repository
+          value: registry.example.com/dating/dating-interaction
+        - name: images.interaction.tag
+          value: REPLACE_WITH_INTERACTION_COMMIT_SHA
+        - name: images.verification.repository
+          value: registry.example.com/dating/dating-verification
+        - name: images.verification.tag
+          value: REPLACE_WITH_VERIFICATION_COMMIT_SHA
+        - name: images.gateway.repository
+          value: registry.example.com/dating/dating-gateway
+        - name: images.gateway.tag
+          value: REPLACE_WITH_GATEWAY_COMMIT_SHA
+        - name: images.workers.repository
+          value: registry.example.com/dating/dating-workers
+        - name: images.workers.tag
+          value: REPLACE_WITH_WORKERS_COMMIT_SHA
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: dating
+  syncPolicy:
+    syncOptions: [CreateNamespace=true]
+    # Initial sync is manual so SecretStore/CA/network prerequisites can be verified.
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: dating
+  namespace: argocd
+spec:
+  description: 99相亲 application workloads
+  sourceRepos: [https://git.example.com/your-organization/dating-platform.git]
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: dating
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"

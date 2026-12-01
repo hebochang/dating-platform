@@ -1,0 +1,27 @@
+{{- range $name, $workload := .Values.workloads }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "dating.labels" $ | nindent 4 }}
+    app.kubernetes.io/name: {{ $name }}
+spec:
+  type: ClusterIP
+  {{- if eq $workload.role "rpc" }}
+  clusterIP: None
+  publishNotReadyAddresses: false
+  {{- end }}
+  selector:
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/name: {{ $name }}
+  ports:
+    {{- if eq $workload.role "rpc" }}
+    - {name: grpc, port: 8081, targetPort: grpc}
+    {{- else if ne $workload.role "worker" }}
+    - {name: http, port: 8080, targetPort: http}
+    {{- end }}
+    - {name: management, port: 9091, targetPort: management}
+    - {name: metrics, port: 9393, targetPort: metrics}
+{{- end }}

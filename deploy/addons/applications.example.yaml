@@ -1,0 +1,205 @@
+# Platform-team Argo CD applications. Install CRDs before the application chart.
+# Replace object-store endpoint/buckets and provide telemetry-object-store Secret.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: dating-monitoring, namespace: argocd}
+spec:
+  project: platform
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    targetRevision: 94.1.0
+    helm:
+      valuesObject:
+        grafana:
+          admin:
+            existingSecret: grafana-admin
+            userKey: admin-user
+            passwordKey: admin-password
+        prometheus:
+          prometheusSpec:
+            replicas: 2
+            retention: 15d
+            serviceMonitorSelectorNilUsesHelmValues: false
+            storageSpec:
+              volumeClaimTemplate:
+                spec:
+                  accessModes: [ReadWriteOnce]
+                  resources: {requests: {storage: 200Gi}}
+        alertmanager:
+          alertmanagerSpec: {replicas: 3}
+  destination: {server: https://kubernetes.default.svc, namespace: observability}
+  syncPolicy:
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: dating-tracing, namespace: argocd}
+spec:
+  project: platform
+  source:
+    repoURL: https://grafana.github.io/helm-charts
+    chart: tempo-distributed
+    targetRevision: 1.61.3
+    helm:
+      valuesObject:
+        fullnameOverride: tempo
+        ingester:
+          replicas: 3
+          persistence: {enabled: true, size: 50Gi}
+        distributor: {replicas: 3}
+        querier: {replicas: 2}
+        queryFrontend: {replicas: 2}
+        traces:
+          otlp:
+            grpc: {enabled: true}
+            http: {enabled: true}
+        storage:
+          trace:
+            backend: s3
+            s3:
+              bucket: REPLACE_WITH_TRACES_BUCKET
+              endpoint: REPLACE_WITH_S3_COMPATIBLE_PRIVATE_ENDPOINT
+              access_key: ${S3_ACCESS_KEY_ID}
+              secret_key: ${S3_SECRET_ACCESS_KEY}
+              insecure: false
+        global:
+          extraArgs: ["-config.expand-env=true"]
+          extraEnvFrom:
+            - secretRef: {name: telemetry-object-store}
+  destination: {server: https://kubernetes.default.svc, namespace: observability}
+  syncPolicy:
+    syncOptions: [CreateNamespace=true]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: dating-logs, namespace: argocd}
+spec:
+  project: platform
+  source:
+    repoURL: https://grafana.github.io/helm-charts
+    chart: loki
+    targetRevision: 7.7.0
+    helm:
+      valuesObject:
+        deploymentMode: Distributed
+        loki:
+          auth_enabled: false
+          commonConfig: {replication_factor: 3}
+          schemaConfig:
+            configs:
+              - from: "2024-04-01"
+                store: tsdb
+                object_store: s3
+                schema: v13
+                index: {prefix: dating_loki_, period: 24h}
+          storage:
+            type: s3
+            bucketNames:
+              chunks: REPLACE_WITH_LOGS_BUCKET
+              ruler: REPLACE_WITH_LOG_RULES_BUCKET
+              admin: REPLACE_WITH_LOG_ADMIN_BUCKET
+            s3:
+              endpoint: REPLACE_WITH_S3_COMPATIBLE_PRIVATE_ENDPOINT
+              accessKeyId: ${S3_ACCESS_KEY_ID}
+              secretAccessKey: ${S3_SECRET_ACCESS_KEY}
+              insecure: false
+          limits_config: {allow_structured_metadata: true}
+        ingester: {replicas: 3}
+        distributor: {replicas: 3}
+        querier: {replicas: 2}
+        queryFrontend: {replicas: 2}
+        queryScheduler: {replicas: 2}
+        indexGateway: {replicas: 2}
+        compactor: {replicas: 1}
+        read: {replicas: 0}
+        write: {replicas: 0}
+        backend: {replicas: 0}
+        singleBinary: {replicas: 0}
+        global:
+          extraArgs: ["-config.expand-env=true"]
+          extraEnvFrom:
+            - secretRef: {name: telemetry-object-store}
+  destination: {server: https://kubernetes.default.svc, namespace: observability}
+  syncPolicy:
+    syncOptions: [CreateNamespace=true]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: dating-otel, namespace: argocd}
+spec:
+  project: platform
+  source:
+    repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+    chart: opentelemetry-collector
+    targetRevision: 0.183.2
+    helm:
+      valuesObject:
+        fullnameOverride: otel-collector
+        mode: deployment
+        replicaCount: 3
+        image: {repository: otel/opentelemetry-collector-contrib}
+        command: {name: otelcol-contrib}
+        resources:
+          requests: {cpu: 250m, memory: 256Mi}
+          limits: {cpu: "2", memory: 1Gi}
+        config:
+          exporters:
+            otlp/tempo:
+              endpoint: tempo-distributor.observability.svc.cluster.local:4317
+              tls: {insecure: true}
+            otlphttp/loki:
+              endpoint: http://loki-gateway.observability.svc.cluster.local/otlp
+          service:
+            pipelines:
+              traces: {receivers: [otlp], processors: [memory_limiter, batch], exporters: [otlp/tempo]}
+              logs: {receivers: [otlp], processors: [memory_limiter, batch], exporters: [otlphttp/loki]}
+  destination: {server: https://kubernetes.default.svc, namespace: observability}
+  syncPolicy:
+    syncOptions: [CreateNamespace=true]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: dating-apisix-public, namespace: argocd}
+spec:
+  project: platform
+  source:
+    repoURL: https://charts.apiseven.com
+    chart: apisix
+    targetRevision: 3.1.0
+    helm:
+      valuesObject:
+        replicaCount: 3
+        gateway:
+          type: LoadBalancer
+          tls: {enabled: true}
+        etcd:
+          replicaCount: 3
+          persistence: {enabled: true, size: 20Gi}
+        ingress-controller:
+          enabled: true
+          config:
+            kubernetes:
+              ingressClass: apisix-public
+  destination: {server: https://kubernetes.default.svc, namespace: ingress}
+  syncPolicy:
+    syncOptions: [CreateNamespace=true]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: {name: platform, namespace: argocd}
+spec:
+  description: Platform-team managed cluster add-ons
+  sourceRepos:
+    - https://charts.apiseven.com
+    - https://prometheus-community.github.io/helm-charts
+    - https://grafana.github.io/helm-charts
+    - https://open-telemetry.github.io/opentelemetry-helm-charts
+  destinations:
+    - {server: https://kubernetes.default.svc, namespace: observability}
+    - {server: https://kubernetes.default.svc, namespace: ingress}
+    - {server: https://kubernetes.default.svc, namespace: operations}
+  clusterResourceWhitelist:
+    - {group: "*", kind: "*"}
+  namespaceResourceWhitelist:
+    - {group: "*", kind: "*"}

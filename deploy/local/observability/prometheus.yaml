@@ -1,0 +1,21 @@
+global:
+  scrape_interval: 15s
+rule_files:
+  - /etc/prometheus/alerts.yaml
+scrape_configs:
+  - job_name: dating-services
+    static_configs:
+      - targets:
+          - app-api:9393
+          - admin-api:9393
+          - ws-gateway:9393
+          - account-rpc:9393
+          - interaction-rpc:9393
+          - verification-rpc:9393
+          - outbox-relay:9393
+          - notification-worker:9393
+          - index-worker:9393
+          - analytics-worker:9393
+  - job_name: otel-collector
+    static_configs:
+      - targets: [otel-collector:9464]
