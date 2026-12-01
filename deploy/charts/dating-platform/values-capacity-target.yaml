@@ -1,5 +1,5 @@
-# Capacity planning overlay. These replica counts are not measured throughput.
-# Requires verified per-instance 20k-connection safety limits and enough node capacity.
+# 容量规划覆盖配置。这些副本数不是实测吞吐。
+# 需要已验证的单实例 2 万连接安全上限，以及足够的节点容量。
 workloads:
   ws-gateway:
     replicaCount: 48

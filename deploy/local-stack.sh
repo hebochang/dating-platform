@@ -7,7 +7,7 @@ export LOCAL_MYSQL_ENABLED=true LOCAL_REDIS_ENABLED=true LOCAL_OUTBOX_ENABLED=tr
 export LOCAL_OTLP_ENDPOINT=otel-collector:4317
 export COMPOSE_PARALLEL_LIMIT="${COMPOSE_PARALLEL_LIMIT:-2}"
 compose=(docker compose --env-file deploy/.env -f deploy/compose.yaml --profile '*')
-# Start the expensive first-time database migrations and JVMs one at a time.
+# 逐个启动耗时的首次数据库迁移和 JVM。
 wait_http() {
   local name="$1" url="$2" deadline=$((SECONDS + ${LOCAL_START_TIMEOUT:-1800}))
   echo "Waiting for $name"

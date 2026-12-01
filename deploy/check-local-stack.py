@@ -1,4 +1,4 @@
-"""Check the complete local Compose stack. All probes are read-only or call scaffold methods."""
+"""检查完整的本地 Compose 栈。所有探测都是只读的，或只调用脚手架方法。"""
 import base64
 import datetime
 import hashlib
@@ -44,7 +44,7 @@ def require(condition, reason):
 def check_containers(config):
     ids = run(COMPOSE + ["ps", "--all", "--quiet"]).split()
     require(bool(ids), "No project containers running")
-    # Limit inspect output to status fields, never emit container environment variables.
+    # 检查输出只保留状态字段，绝不输出容器环境变量。
     fmt = '{{index .Config.Labels "com.docker.compose.service"}}|{{.State.Status}}|{{.State.ExitCode}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}'
     states = {name: (state, code, health) for name, state, code, health in
               (line.split("|") for line in run(["docker", "inspect", "-f", fmt] + ids).splitlines())}
@@ -68,7 +68,7 @@ def check_readiness():
 
 
 def check_objectstore(config):
-    # SeaweedFS accepts AWS SigV4. ListBuckets checks both reachability and credentials.
+    # SeaweedFS 接受 AWS SigV4。ListBuckets 同时检查连通性和凭证。
     now = datetime.datetime.now(datetime.timezone.utc)
     stamp, day = now.strftime("%Y%m%dT%H%M%SZ"), now.strftime("%Y%m%d")
     host = "127.0.0.1:19000"

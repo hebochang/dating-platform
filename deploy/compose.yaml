@@ -78,6 +78,10 @@ services:
     <<: [*account, *runtime]
     profiles: [apps]
     command: ["-f", "/app/config.yaml"]
+    environment:
+      <<: *runtime-env
+      WECHAT_APP_ID: ${WECHAT_APP_ID:-}
+      WECHAT_APP_SECRET: ${WECHAT_APP_SECRET:-}
     volumes: ["./local/configs/account-rpc.yaml:/app/config.yaml:ro"]
 
   interaction-rpc:

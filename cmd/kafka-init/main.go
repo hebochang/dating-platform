@@ -1,4 +1,4 @@
-// Command kafka-init initializes the single-broker local development cluster.
+// Command kafka-init 初始化单代理的本地开发集群。
 package main
 
 import (

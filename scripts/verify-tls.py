@@ -1,4 +1,4 @@
-"""Exercise a real admin HTTP -> mTLS moderation Review on verification-rpc on loopback."""
+"""在回环地址上演练真实的管理端 HTTP 到 verification-rpc 的 mTLS 审核 Review。"""
 from contextlib import contextmanager
 import json
 import os

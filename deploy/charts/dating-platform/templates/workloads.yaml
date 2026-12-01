@@ -75,6 +75,14 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: {drop: [ALL]}
+          {{- with $workload.wechatSecretName }}
+          env:
+            {{- range $key := list "WECHAT_APP_ID" "WECHAT_APP_SECRET" }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef: {name: {{ $workload.wechatSecretName }}, key: {{ $key }}, optional: true}
+            {{- end }}
+          {{- end }}
           envFrom:
             - secretRef:
                 name: {{ default (ternary $.Values.adminSecretName $.Values.secretName (eq $workload.role "admin")) $workload.secretName }}

@@ -44,6 +44,25 @@ spec:
         - {port: 9093, protocol: TCP}
         - {port: 9200, protocol: TCP}
         - {port: 8123, protocol: TCP}
+{{- if .Values.networkPolicy.accountHTTPSCIDRs }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dating-account-https
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/name: account-rpc
+  policyTypes: [Egress]
+  egress:
+    {{- range .Values.networkPolicy.accountHTTPSCIDRs }}
+    - to:
+        - ipBlock: {cidr: {{ . | quote }}}
+      ports: [{port: 443, protocol: TCP}]
+    {{- end }}
+{{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

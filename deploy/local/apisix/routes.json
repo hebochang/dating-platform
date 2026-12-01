@@ -12,6 +12,6 @@
   "upstream": {
     "type": "roundrobin",
     "nodes": {"app-api:8080": 1},
-    "timeout": {"connect": 2, "send": 5, "read": 5}
+    "timeout": {"connect": 2, "send": 5, "read": 10}
   }
 }

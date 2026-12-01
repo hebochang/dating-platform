@@ -5,7 +5,7 @@ go 1.25.0
 toolchain go1.27.4
 
 require (
-	github.com/99xiangqin/dating-shared v0.1.0
+	github.com/99xiangqin/dating-shared v0.3.0
 	github.com/segmentio/kafka-go v0.4.51
 )
 

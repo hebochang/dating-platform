@@ -1,4 +1,4 @@
-"""Native development topology. Run from make dev, make smoke or make token."""
+"""本地开发拓扑。通过 make dev、make smoke 或 make token 运行。"""
 import argparse
 import base64
 import hashlib
@@ -29,7 +29,8 @@ HTTP = {"app-api": 18080, "admin-api": 18081, "ws-gateway": 18082}
 WORKERS = {"outbox-relay": "outbox", "notification-worker": "notification",
            "index-worker": "index", "analytics-worker": "analytics"}
 NAMES = [group + "-rpc" for group in RPC] + list(HTTP) + list(WORKERS)
-# Keep the native probe addresses stable across changes to the RPC topology.
+CLIENT_NAMES = ["account-rpc", "interaction-rpc", "app-api", "ws-gateway"]
+# 在 RPC 拓扑变化时保持原生探测地址不变。
 READY = {group + "-rpc": port + 100 for group, port in RPC.items()}
 READY.update({name: 18208 + i for i, name in enumerate([*HTTP, *WORKERS])})
 METRICS = {name: port + 100 for name, port in READY.items()}
@@ -63,7 +64,29 @@ def environment():
     return dict(os.environ, **json.loads(path.read_text()))
 
 
-def config_for(name):
+def account_environment(require_wechat):
+    # 读取 Compose 解析后的值（包括 .env 引号和 shell 覆盖）。
+    # 只返回账号服务的输入；不要把 DSN 和密钥写入 JSON 文件。
+    result = subprocess.run(
+        ["docker", "compose", "--env-file", "deploy/.env", "-f", "deploy/compose.yaml",
+         "--profile", "apps", "--profile", "infra", "config", "--format", "json", "mysql", "account-rpc"],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        raise RuntimeError("Could not read the local Compose configuration; run make account-db first")
+    services = json.loads(result.stdout)["services"]
+    account = services["account-rpc"]["environment"]
+    mysql = services["mysql"]["environment"]
+    if require_wechat and not (account.get("WECHAT_APP_ID") and account.get("WECHAT_APP_SECRET")):
+        raise RuntimeError("Set WECHAT_APP_ID and WECHAT_APP_SECRET in deploy/.env or your shell")
+    return {
+        "WECHAT_APP_ID": account.get("WECHAT_APP_ID", ""),
+        "WECHAT_APP_SECRET": account.get("WECHAT_APP_SECRET", ""),
+        "MYSQL_DSN": f"{mysql['MYSQL_USER']}:{mysql['MYSQL_PASSWORD']}@tcp(127.0.0.1:13306)/dating_core?parseTime=true",
+    }
+
+
+def config_for(name, account_mysql=False):
     c = {"Name": name, "Mode": "dev", "Log": {"Mode": "console", "Level": "info"},
          "Management": {"Host": HOST, "Port": READY[name]},
          "Prometheus": {"Host": HOST, "Port": METRICS[name], "Path": "/metrics"}}
@@ -77,11 +100,18 @@ def config_for(name):
         elif name == "ws-gateway":
             domains = ["interaction", "game"]
         c["Backends"] = {d: {"Endpoints": [f"{HOST}:{DOMAIN_PORT[d]}"]} for d in domains}
+        if name == "app-api":
+            c["HTTP"]["TimeoutMS"] = 9000
+            c["Backends"]["account"]["Timeout"] = 8000
     elif name in WORKERS:
         c.update(Role="worker", Worker={"Kind": WORKERS[name], "Enabled": False})
     else:
         domain = name[:-4]
         c.update(Role="rpc", Domain=domain, RPC={"ListenOn": f"{HOST}:{RPC[domain]}"})
+    if name == "account-rpc":
+        c["RPC"]["MethodTimeouts"] = [{"FullMethod": "/dating.account.v1.AccountService/Login", "Timeout": "7s"}]
+        if account_mysql:
+            c["Dependencies"] = {"MySQL": {"Enabled": True, "DSNEnv": "MYSQL_DSN"}}
     return c
 
 
@@ -104,12 +134,16 @@ def request(port, path, data=None, headers=None, timeout=3):
         return exc.code, exc.read()
 
 
-def smoke(env):
-    for name in NAMES:
+def smoke(env, names=NAMES):
+    for name in names:
         status, body = request(READY[name], "/readyz")
         if status != 200 or json.loads(body).get("service") != name:
             raise RuntimeError(f"{name} readiness: {status}")
     routes = json.loads((ROOT.parent / "dating-shared/api/routes.json").read_text())
+    if names != NAMES:
+        domains = {domain for group, domains in RPC_GROUPS.items()
+                   if group + "-rpc" in names for domain in domains}
+        routes = [r for r in routes if r["domain"] in domains and not r.get("admin")]
     for route in routes:
         admin = route.get("admin", False)
         port = HTTP["admin-api" if admin else "app-api"]
@@ -120,8 +154,9 @@ def smoke(env):
                 raise RuntimeError(f"{route['path']} unauthenticated: {status}")
             headers["Authorization"] = "Bearer " + token(env, admin)
         status, body = request(port, route["path"], b"{}", headers)
-        if status != 501 or json.loads(body)["error"]["code"] != "NOT_IMPLEMENTED":
-            raise RuntimeError(f"{route['path']} expected 501, got {status}")
+        expected = (400, "INVALID_REQUEST") if route["domain"] == "account" else (501, "NOT_IMPLEMENTED")
+        if (status, json.loads(body)["error"]["code"]) != expected:
+            raise RuntimeError(f"{route['path']} expected {expected}, got {status}")
     status, body = request(METRICS["app-api"], "/metrics")
     if status != 200 or b"go_goroutines" not in body:
         raise RuntimeError("Prometheus endpoint unavailable")
@@ -130,28 +165,36 @@ def smoke(env):
         if version == "function":
             subprocess.run(["node", ROOT / "scripts/socket-smoke.mjs"],
                            env=dict(env, LOCAL_TEST_TOKEN=token(env)), check=True, timeout=15)
-    print(f"{len(NAMES)} services ready; {len(routes)} RPC-backed routes, JWT checks and metrics passed.", flush=True)
+    print(f"{len(names)} services ready; {len(routes)} RPC-backed routes, JWT checks and metrics passed.", flush=True)
 
 
-def start(env, verify=False):
-    # Check every binding before starting any subprocess.
-    for table in (RPC, HTTP, READY, METRICS):
-        for name, port in table.items():
+def start(env, verify=False, names=NAMES):
+    # 启动任何子进程之前，先检查每个绑定。
+    listeners = {**HTTP, **{group + "-rpc": port for group, port in RPC.items()}}
+    for name in names:
+        ports = [READY[name], METRICS[name]]
+        if name in listeners:
+            ports.append(listeners[name])
+        for port in ports:
             with socket.socket() as probe:
                 probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 try:
                     probe.bind((HOST, port))
                 except OSError as exc:
                     raise RuntimeError(f"{name}: {HOST}:{port} already in use") from exc
+    require_wechat = env.get("DATING_WECHAT_LOGIN") == "1"
+    account_env = account_environment(require_wechat) if require_wechat or env.get("DATING_ACCOUNT_MYSQL") == "1" else {}
+    common_env = {key: value for key, value in env.items() if key not in ("WECHAT_APP_ID", "WECHAT_APP_SECRET")}
     processes = {}
     try:
-        for name in NAMES:
+        for name in names:
             path = WORK / (name + ".json")
-            path.write_text(json.dumps(config_for(name), indent=2))
+            path.write_text(json.dumps(config_for(name, account_mysql=bool(account_env)), indent=2))
+            child_env = dict(common_env, **account_env) if name == "account-rpc" else common_env
             with (WORK / (name + ".log")).open("wb") as log:
-                processes[name] = subprocess.Popen([binary_for(name), "-f", path], cwd=ROOT, env=env,
+                processes[name] = subprocess.Popen([binary_for(name), "-f", path], cwd=ROOT, env=child_env,
                                                     stdout=log, stderr=log, start_new_session=True)
-        pending = set(NAMES)
+        pending = set(names)
         deadline = time.monotonic() + 60
         while pending:
             for name in list(pending):
@@ -166,9 +209,12 @@ def start(env, verify=False):
             if pending and time.monotonic() > deadline:
                 raise RuntimeError("readiness timeout: " + ", ".join(sorted(pending)))
             time.sleep(0.15)
-        print("Ready: app http://127.0.0.1:18080   admin :18081   websocket :18082   (Ctrl+C stops all)", flush=True)
+        print("Ready: " + ", ".join(names) + "\n"
+              f"App http://{HOST}:{HTTP['app-api']}   WebSocket ws://{HOST}:{HTTP['ws-gateway']}/v1/ws"
+              + (f"   Admin http://{HOST}:{HTTP['admin-api']}" if "admin-api" in names else "")
+              + "   (Ctrl+C stops all)", flush=True)
         if verify:
-            smoke(env)
+            smoke(env, names)
             return
         while True:
             for name, process in processes.items():
@@ -191,16 +237,19 @@ def start(env, verify=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=("dev", "smoke", "verify", "token", "admin-token"))
-    mode = parser.parse_args().mode
+    parser.add_argument("--client", action="store_true", help="use only account, interaction, app API and WebSocket")
+    args = parser.parse_args()
+    names = CLIENT_NAMES if args.client else NAMES
+    mode = args.mode
     env = environment()
     try:
         if mode in ("dev", "verify"):
             def stop(_sig, _frame):
                 raise KeyboardInterrupt()
             signal.signal(signal.SIGTERM, stop)
-            start(env, verify=mode == "verify")
+            start(env, verify=mode == "verify", names=names)
         elif mode == "smoke":
-            smoke(env)
+            smoke(env, names)
         else:
             print(token(env, admin=mode == "admin-token"))
     except KeyboardInterrupt:

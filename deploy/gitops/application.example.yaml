@@ -7,7 +7,7 @@ spec:
   project: dating
   source:
     repoURL: https://git.example.com/your-organization/dating-platform.git
-    # Replace with an immutable, reviewed commit SHA.
+    # 替换为不可变的、已评审的提交 SHA。
     targetRevision: REPLACE_WITH_COMMIT_SHA
     path: deploy/charts/dating-platform
     helm:
@@ -38,7 +38,7 @@ spec:
     namespace: dating
   syncPolicy:
     syncOptions: [CreateNamespace=true]
-    # Initial sync is manual so SecretStore/CA/network prerequisites can be verified.
+    # 首次同步为手动，以便先核实 SecretStore、CA 和网络前置条件。
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject

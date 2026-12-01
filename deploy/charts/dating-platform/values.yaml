@@ -43,6 +43,7 @@ rpcServices:
 discovery:
   kubernetes: true
   timeoutMs: 2000
+  accountTimeoutMs: 8000
 
 dependencies:
   mysql:
@@ -93,9 +94,11 @@ networkPolicy:
   edgeNamespace: ingress
   adminNamespace: operations
   monitoringNamespace: observability
-  # Permit Pod-to-Kubernetes-API discovery. NetworkPolicy cannot select a cloud
-  # control-plane IP by DNS; restrict this CIDR to the actual private endpoint.
+  # 允许 Pod 发现 Kubernetes API。NetworkPolicy 无法通过 DNS 选择云
+  # 控制面 IP；请把此 CIDR 限制为实际的私网端点。
   controlPlaneCIDR: "0.0.0.0/0"
+  # account-rpc 的额外 HTTPS 目的地（微信出口网关 CIDR）。
+  accountHTTPSCIDRs: []
 
 serviceMonitor:
   enabled: false
@@ -106,7 +109,7 @@ rollouts:
 
 keda:
   enabled: false
-  # Existing TriggerAuthentication, owned by the platform team.
+  # 已有的 TriggerAuthentication，由平台团队拥有。
   authenticationRef: dating-kafka
   bootstrapServers: kafka.private.example:9093
   lagThreshold: "5000"
@@ -138,6 +141,7 @@ workloads:
     module: account
     role: rpc
     domain: account
+    wechatSecretName: dating-wechat-oauth
   interaction-rpc:
     module: interaction
     role: rpc

@@ -5,7 +5,7 @@ COPY --from=shared go.mod go.sum ./dating-shared/
 COPY go.mod go.sum ./app/
 COPY cmd/kafka-init ./app/cmd/kafka-init/
 RUN go work init ./app ./dating-shared && \
-    go work edit -replace=github.com/99xiangqin/dating-shared@v0.1.0=./dating-shared
+    go work edit -replace=github.com/99xiangqin/dating-shared@v0.3.0=./dating-shared
 RUN CGO_ENABLED=0 go build -p=2 -trimpath -ldflags="-s -w" -o /out/kafka-init ./app/cmd/kafka-init
 
 FROM scratch

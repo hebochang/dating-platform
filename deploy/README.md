@@ -1,6 +1,6 @@
 # 部署骨架
 
-本目录提供 10 个可独立部署进程的配置、Docker Compose、Kubernetes Helm chart、GitOps 入口、内部 mTLS 证书和外部密钥接入示例。5 个业务仓库分别提供自己的 Linux 镜像，每个进程有独立的部署和配置。业务方法保持占位，消费者默认不消费业务事件。
+本目录提供 10 个可独立部署进程的配置、Docker Compose、Kubernetes Helm chart、GitOps 入口、内部 mTLS 证书和外部密钥接入示例。5 个业务仓库分别提供自己的 Linux 镜像，每个进程有独立的部署和配置。账号密码登录使用账号服务和核心 MySQL，微信登录还使用微信开放平台，后台消费者默认暂停。
 
 ## 启动全套服务
 
@@ -103,6 +103,10 @@ workloads:
 
 - `dating-runtime-secrets`，含 APP JWT、RPC service token，以及需要启用的依赖凭证。
 - `dating-admin-secrets`，含独立 ADMIN JWT 和 RPC service token。
+- 微信移动应用登录从 `dating-wechat-oauth` 读取 `WECHAT_APP_ID`、`WECHAT_APP_SECRET`，这两个键仅注入 account-rpc。account-rpc 通过 `dating-runtime-secrets` 读取与 app-api 一致的 `APP_JWT_SECRET`、`MYSQL_DSN`。在 `dating_core` 依次应用账号迁移 `000002` 和 `000003` 并设置 `workloads.account-rpc.mysqlEnabled=true`。账号 Pod 需要通过 HTTPS 访问 `api.weixin.qq.com`。限制公网出站时，在 `networkPolicy.accountHTTPSCIDRs` 填入允许的微信出站目的地址段，或通过集群的域名出站策略放行。
+- 升级已有微信账号库时，先暂停 account-rpc 的账号写入，再在 `dating_core` 运行 `migrations/000003_password_account.up.sql` 并部署新版 account-rpc。该迁移回填原有用户 ID，将既有会话的外键改为指向通用账号表。运行中的旧版 account-rpc 只会创建微信身份，因此迁移完成后应由新版承接写入。回退到仅支持微信的版本时，先暂停账号写入，再运行 `000003_password_account.down.sql`。若已创建密码账号，回退脚本会报错并保留数据，此时使用兼容两种账号的版本。
+- 用户名注册与密码登录可通过 `make dev-account` 在本地使用 MySQL 联调。
+- Docker 全套联调时，将微信配置加入 `deploy/.env` 后运行全量启动脚本。开发机采用本地 Go 运行时执行 `make dev-wechat`。
 - `dating-interaction-secrets`，含 RPC service token 和三个数据库连接串。互动写入使用 `MYSQL_DSN`，收件箱使用核心库的 `INBOX_MYSQL_DSN`，游戏使用 `GAME_MYSQL_DSN`。
 - 每个进程的 `<process>-tls` Secret，包含 `ca.crt`、`tls.crt`、`tls.key`。可启用 `tls.createCertificates` 由 cert-manager 创建。
 - 已配置的私有数据库、Redis TLS 和 Kafka TLS/SASL 端点。MySQL DSN 需包含 `tls=true` 或经审核的自定义 CA 配置。
@@ -125,7 +129,7 @@ Prometheus 抓取服务的 9393 端口。OTel Collector 接收 OTLP trace/log/me
 
 `infra/alicloud` 提供可通过 Terraform provider schema 校验的 VPC、ACK、节点池、PolarDB-X、Tair、Kafka、Topic 和 OSS 资源定义。服务实际创建取决于账号授权、配额、地域可售规格以及计划审核。当前仓库未向任何云账号创建资源。
 
-Elasticsearch、ClickHouse、Flink 同时提供本地运行定义与 `infra/alicloud/data-services.tf` 中的可选生产资源。创建后需将实际端点接入环境配置。CDN 域名和私有回源、KMS SecretStore、实名/学历/审核/推送的外部账号列在 `contracts/external-services.yaml`。业务索引、分析表、Flink 作业及外部 API 调用按要求留白。
+Elasticsearch、ClickHouse、Flink 同时提供本地运行定义与 `infra/alicloud/data-services.tf` 中的可选生产资源。创建后需将实际端点接入环境配置。CDN 域名和私有回源、KMS SecretStore、微信登录与实名/学历/审核/推送的外部账号列在 `contracts/external-services.yaml`。业务索引、分析表、Flink 作业及认证、审核、推送等厂商接口等待相应业务实现。
 
 GitOps 示例在 `gitops/application.example.yaml`，需替换仓库地址、不可变 commit、镜像仓库和环境参数。生产部署的先后顺序为基础网络与托管数据服务、集群插件与密钥/证书、数据库迁移、业务服务、边缘入口、观测与故障演练。
 

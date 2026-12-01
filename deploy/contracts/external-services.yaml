@@ -1,5 +1,5 @@
-# Endpoint and ownership contract. Reserved example domains are intentional.
-# This inventory does not activate business integrations.
+# 端点和归属契约。保留的示例域名是有意为之。
+# 这份清单不会启用业务集成。
 version: 1
 services:
   primaryDatabase:
@@ -56,6 +56,11 @@ services:
     kubernetesAdapter: External Secrets Operator
     secretStore: alicloud-kms
     status: needs-account-specific-RRSA-role-and-SecretStore
+  wechatLogin:
+    implementation: WeChat Open Platform mobile app OAuth
+    endpoint: https://api.weixin.qq.com/sns/oauth2/access_token
+    credentialSecret: dating-wechat-oauth
+    consumer: account-rpc
   verification:
     implementation: provider-adapter-placeholder
     purpose: identity-and-education-verification

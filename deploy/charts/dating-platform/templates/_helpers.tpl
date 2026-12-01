@@ -12,9 +12,13 @@ Domain: {{ default "" .workload.domain | quote }}
 HTTP:
   Host: 0.0.0.0
   Port: 8080
-  TimeoutMS: 3000
+  TimeoutMS: {{ ternary 9000 3000 (eq .workload.role "api") }}
 RPC:
   ListenOn: 0.0.0.0:8081
+{{- if eq .name "account-rpc" }}
+  MethodTimeouts:
+    - {FullMethod: /dating.account.v1.AccountService/Login, Timeout: 7s}
+{{- end }}
 Management:
   Host: 0.0.0.0
   Port: 9091
@@ -47,7 +51,7 @@ Security:
     KeyFile: /var/run/dating-tls/tls.key
 Dependencies:
   MySQL:
-    Enabled: {{ .root.Values.dependencies.mysql.enabled }}
+    Enabled: {{ dig "mysqlEnabled" .root.Values.dependencies.mysql.enabled .workload }}
     DSNEnv: {{ .root.Values.dependencies.mysql.dsnEnv }}
 {{- with .workload.additionalDSNEnvs }}
     AdditionalDSNEnvs: {{ . | toJson }}
@@ -87,7 +91,7 @@ Backends:
     Endpoints: [{{ printf "%s:8081" $service | quote }}]
 {{- end }}
     NonBlock: true
-    Timeout: {{ $.root.Values.discovery.timeoutMs }}
+    Timeout: {{ ternary $.root.Values.discovery.accountTimeoutMs $.root.Values.discovery.timeoutMs (eq . "account") }}
 {{- end }}
 {{- end }}
 {{- end -}}

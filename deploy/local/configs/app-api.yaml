@@ -1,4 +1,4 @@
-# Local scaffold configuration. External dependency checks are opt-in.
+# 本地脚手架配置。外部依赖检查需要显式开启。
 Name: app-api
 Mode: dev
 Role: api
@@ -6,7 +6,7 @@ Domain: ""
 HTTP:
   Host: 0.0.0.0
   Port: 8080
-  TimeoutMS: 3000
+  TimeoutMS: 9000
 RPC:
   ListenOn: 0.0.0.0:8081
 Management:
@@ -58,7 +58,7 @@ Backends:
   account:
     Endpoints: [account-rpc:8081]
     NonBlock: true
-    Timeout: 2000
+    Timeout: 8000
   profile:
     Endpoints: [account-rpc:8081]
     NonBlock: true

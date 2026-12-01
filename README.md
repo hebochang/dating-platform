@@ -18,19 +18,47 @@
 
 ```sh
 cd ~/Desktop/dating-backend/dating-platform
-make dev
+make dev-client
 ```
 
-`make dev` 创建本地 Go workspace，构建 5 个模块二进制，启动 10 个进程。终端显示 Ready 后即可调用。Ctrl+C 一起停止。原生联调使用回环地址，RPC 直连，本地日志和凭据位于 `work/native/`。
+`make dev-client` 使用本机 Go 工具链构建 dating-account、dating-interaction、dating-gateway 三个模块，启动 `account-rpc`、`interaction-rpc`、`app-api` 和 `ws-gateway`。首次编译后会复用 Go 构建缓存。终端显示 Ready 后即可联调。另开终端进入同一目录，运行 `make smoke-client` 可检查账号和互动接口。安装 Node.js 22+ 后还会验证 WebSocket 聊天与游戏请求。
+
+本地二进制已生成且代码未改动时，在同一目录执行 `python3 scripts/local.py dev --client` 可直接启动，跳过编译步骤。
+
+按 Ctrl+C 可停止这四个进程。修改 Go 代码后，在启动终端按 Ctrl+C，再运行 `make dev-client` 即可加载改动。需要同时联调认证、管理端和后台任务时，改用 `make dev`，它构建 5 个模块并启动全部 10 个应用进程。两种模式都使用本地回环地址直连 RPC，日志和凭据位于 `work/native/`。
 
 | 同一台电脑上的入口 | 地址 |
 | --- | --- |
 | App API | `http://127.0.0.1:18080` |
-| 管理 API | `http://127.0.0.1:18081` |
+| 管理 API（`make dev`） | `http://127.0.0.1:18081` |
 | WebSocket | `ws://127.0.0.1:18082/v1/ws` |
 | app-api 就绪检查 | `http://127.0.0.1:18208/readyz` |
 
-另开终端，在本仓库执行 `make -s token` 可取得临时用户令牌。HTTP 使用 `Authorization: Bearer <token>`，WebSocket 首帧发送 `{"type":"authenticate","token":"<token>"}`。目前领域业务保留占位，合法请求返回 501 和 `NOT_IMPLEMENTED`。
+另开终端，在本仓库执行 `make -s token` 可取得临时用户令牌。HTTP 使用 `Authorization: Bearer <token>`，WebSocket 首帧发送 `{"type":"authenticate","token":"<token>"}`。账号注册、登录与会话刷新使用下方的 MySQL 联调流程。其余尚未实现的领域方法返回 501 和 `NOT_IMPLEMENTED`。
+
+### 用户名注册和密码登录
+
+在本目录执行 `make dev-account`，启动 MySQL 并应用账号迁移，再运行四个本地 Go 进程。只测用户名注册和密码登录时，使用本机自动生成的开发配置即可。客户端可以向以下接口发送请求。
+
+| 接口 | 请求体 |
+| --- | --- |
+| `POST http://127.0.0.1:18080/v1/account/password/register` | `{"username":"demo_user","password":"your-long-password"}` |
+| `POST http://127.0.0.1:18080/v1/account/password/login` | 与注册相同 |
+
+两种请求都要带上 `Content-Type: application/json` 和 `Idempotency-Key`。每次操作生成一个 UUID，同一次网络重试复用原请求体和原键。注册成功可直接使用返回的访问令牌和刷新令牌。用户名由 3 至 32 个英文字母、数字或下划线组成，忽略字母大小写。密码长度按 UTF-8 编码计算，为 8 至 72 字节。收到令牌后可调用受保护的 HTTP 接口、连接 WebSocket 或使用 `POST /v1/account/refresh` 刷新会话。
+
+### 微信登录与自动注册
+
+微信开放平台移动应用提供 `WECHAT_APP_ID`、`WECHAT_APP_SECRET`。在服务端运行 `bash deploy/setup-local-env.sh`，将这两个键值添加到本机 `deploy/.env`（已被 Git 忽略），或将它们设为终端环境变量。密钥仅供账号服务调用微信接口，客户端通过微信 SDK 获取移动应用授权码。
+
+```sh
+cd ~/Desktop/dating-backend/dating-platform
+make dev-wechat
+```
+
+此命令在 Docker 中启动本地 MySQL、应用账号迁移，再从终端启动四个原生服务。App HTTP 地址为 `http://127.0.0.1:18080`。MySQL 用户名和密码取自已有的 Compose 配置。Ctrl+C 停止原生服务。需要释放数据库资源时执行 `docker compose --env-file deploy/.env -f deploy/compose.yaml stop mysql`。更新协议或 Go 代码后重新执行 `make dev-wechat` 即可。
+
+业务登录发送 `POST /v1/account/login`，请求体内提供 `code`，请求头提供 `Idempotency-Key`。首次授权自动注册并返回平台用户ID、访问与刷新令牌。登录成功后使用访问令牌请求 HTTP 或进行 WebSocket 首帧认证。会话刷新使用 `POST /v1/account/refresh`。
 
 需要测试 APISIX、数据库、Kafka 或完整 Docker 环境时，启动 Docker，再执行：
 
@@ -55,7 +83,7 @@ make test build GO=../dating-platform/scripts/go
 | --- | --- |
 | `make test`、`make check` | 遍历各模块运行 Go 测试或 vet |
 | `make verify` | 临时启动全部应用进程，验证路由、鉴权和指标，测试结束后关闭。Node.js 22+ 可同时运行 WS 聊天和游戏检查 |
-| `make smoke` | 对运行中的原生联调环境执行上述检查 |
+| `make smoke-client`、`make smoke` | 分别检查运行中的 4 进程客户端环境和 10 进程完整应用环境 |
 | `make verify-tls` | 使用 OpenSSL 测试 admin-api 到 verification-rpc 的双向 TLS 和身份校验 |
 | `make generate` | 在 dating-shared 根据协议与路由生成 Go 代码和 HTTP 文档，要求 protoc 33.0，可通过 PROTOC 指定路径 |
 
@@ -63,6 +91,6 @@ make test build GO=../dating-platform/scripts/go
 
 ## 独立发布
 
-dating-shared 的初始 Git 标签为 `v0.1.0`，应用仓库各自在 `go.mod` 固定这一版本。当前工作区可直接使用各本地仓库。首次发布到团队远端时，先发布共享仓库及其标签，再发布依赖它的仓库。module 路径使用 `github.com/99xiangqin/`。使用私有仓库时给开发机配置 Git 读取权限和 `GOPRIVATE`，GitHub Actions 可使用只读的 `SHARED_READ_TOKEN` 仓库密钥。
+dating-shared 按 Git 标签发布，各仓库在 `go.mod` 固定依赖版本。账号密码及微信登录接口使用 `v0.3.0`。当前工作区可直接使用各本地仓库。首次发布到团队远端时，先发布共享仓库及其标签，再发布依赖它的仓库。module 路径使用 `github.com/99xiangqin/`。使用私有仓库时给开发机配置 Git 读取权限和 `GOPRIVATE`，GitHub Actions 可使用只读的 `SHARED_READ_TOKEN` 仓库密钥。
 
 每个应用仓库有 Dockerfile。构建发布镜像时将与 go.mod 版本一致的 dating-shared 检出目录作为 BuildKit 的 shared 上下文。生产环境为每次构建使用唯一镜像标签。在平台 Helm values 中设置 `images.account` 可更新账号服务，设置 `workloads.ws-gateway.image` 则可单独更新 WebSocket 进程。Helm 示例使用同一个 release 管理这些工作负载，执行整套 release 的 rollback 会恢复整套配置。详见 [部署手册](deploy/README.md)、[架构说明](docs/architecture.md) 和 [事件机制](docs/events.md)。

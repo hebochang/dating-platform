@@ -1,5 +1,5 @@
-# Requires APISIX Ingress Controller v2 CRDs and two separate ingress classes.
-# Public controller runs in namespace ingress; private controller runs in operations.
+# 需要 APISIX Ingress Controller v2 的 CRD，以及两个独立的 ingress class。
+# 公网控制器运行在 ingress 命名空间；内网控制器运行在 operations。
 apiVersion: apisix.apache.org/v2
 kind: ApisixRoute
 metadata:
@@ -35,6 +35,7 @@ spec:
       backends:
         - serviceName: app-api
           servicePort: 8080
+      timeout: {connect: 2s, send: 5s, read: 10s}
       plugins:
         - name: limit-req
           enable: true

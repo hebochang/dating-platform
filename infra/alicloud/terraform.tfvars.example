@@ -1,5 +1,5 @@
-# Copy to terraform.tfvars and replace account/region-specific values before plan.
-# Supply redis_password via TF_VAR_redis_password, never in this file.
+# 复制为 terraform.tfvars，并在 plan 之前替换账号和地域相关的值。
+# 通过 TF_VAR_redis_password 提供 redis_password，不要写在本文件中。
 region = "cn-hangzhou"
 name   = "dating-prod"
 zones = [
@@ -24,8 +24,8 @@ bucket_names = {
   backups    = "REPLACE-WITH-GLOBALLY-UNIQUE-BACKUP-BUCKET"
 }
 
-# Optional production managed data services. Supply TF_VAR_search_password
-# through a secret source when enabling search.
+# 可选的生产托管数据服务。启用搜索时，通过密钥来源
+# 提供 TF_VAR_search_password。
 # search = {
 #   version     = "REPLACE_WITH_AVAILABLE_ELASTICSEARCH_VERSION"
 #   data_spec   = "REPLACE_WITH_DATA_NODE_SKU"

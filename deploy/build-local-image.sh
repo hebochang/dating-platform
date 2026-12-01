@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cross-compile each service module with the host Go cache, then package its Linux binary.
+# 使用宿主机 Go 缓存交叉编译每个服务模块，再打包其 Linux 二进制。
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"

@@ -1,5 +1,5 @@
-# Platform-team Argo CD applications. Install CRDs before the application chart.
-# Replace object-store endpoint/buckets and provide telemetry-object-store Secret.
+# 平台团队的 Argo CD 应用。先安装 CRD，再安装应用 Chart。
+# 替换对象存储端点和桶，并提供 telemetry-object-store Secret。
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata: {name: dating-monitoring, namespace: argocd}

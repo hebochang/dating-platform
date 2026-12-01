@@ -1,4 +1,4 @@
-"""Install the pinned official Go SDK locally. Multiple make targets can run concurrently."""
+"""在本地安装固定版本的官方 Go SDK。多个 make 目标可以并发运行。"""
 import fcntl
 import hashlib
 import json

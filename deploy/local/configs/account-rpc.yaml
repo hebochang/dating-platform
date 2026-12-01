@@ -1,4 +1,4 @@
-# Local scaffold configuration. External dependency checks are opt-in.
+# 本地脚手架配置。外部依赖检查需要显式开启。
 Name: account-rpc
 Mode: dev
 Role: rpc
@@ -9,6 +9,8 @@ HTTP:
   TimeoutMS: 3000
 RPC:
   ListenOn: 0.0.0.0:8081
+  MethodTimeouts:
+    - {FullMethod: /dating.account.v1.AccountService/Login, Timeout: 7s}
 Management:
   Host: 0.0.0.0
   Port: 9091

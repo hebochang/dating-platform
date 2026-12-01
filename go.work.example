@@ -13,3 +13,7 @@ use (
 )
 
 replace github.com/99xiangqin/dating-shared v0.1.0 => ./dating-shared
+
+replace github.com/99xiangqin/dating-shared v0.2.0 => ./dating-shared
+
+replace github.com/99xiangqin/dating-shared v0.3.0 => ./dating-shared

@@ -1,4 +1,4 @@
-// Node 22+ supplies the browser WebSocket API used by the React Native client.
+// Node 22 及以上提供 React Native 客户端使用的浏览器 WebSocket API。
 const socket = new WebSocket(process.env.LOCAL_WS_URL || "ws://127.0.0.1:18082/v1/ws");
 const timeout = setTimeout(() => { console.error("WebSocket timed out"); process.exit(1); }, 10000);
 const commands = [

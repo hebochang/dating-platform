@@ -1,4 +1,4 @@
-# Local scaffold configuration. External dependency checks are opt-in.
+# 本地脚手架配置。外部依赖检查需要显式开启。
 Name: interaction-rpc
 Mode: dev
 Role: rpc
