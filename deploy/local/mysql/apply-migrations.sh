@@ -15,3 +15,4 @@ apply_sql dating_core ../migrations/000002_wechat_account.up.sql
 apply_sql dating_core ../migrations/000003_password_account.up.sql
 apply_sql dating_core ../migrations/000004_live_profiles.up.sql
 apply_sql dating_interaction ../migrations/000005_live_interaction.up.sql
+apply_sql dating_core ../migrations/000006_account_gender.up.sql

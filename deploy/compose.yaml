@@ -90,6 +90,9 @@ services:
     command: ["-f", "/app/config.yaml"]
     environment:
       <<: *runtime-env
+      CHAT_KAFKA_BROKERS: ${CHAT_KAFKA_BROKERS:-}
+      LOCAL_CHAT_ENABLED: ${LOCAL_CHAT_ENABLED:-false}
+      CHAT_CASSANDRA_HOSTS: cassandra
       MYSQL_DSN: dating:${MYSQL_PASSWORD:-local-development-only}@tcp(mysql:3306)/dating_interaction?parseTime=true&charset=utf8mb4
       INBOX_MYSQL_DSN: dating:${MYSQL_PASSWORD:-local-development-only}@tcp(mysql:3306)/dating_core?parseTime=true&charset=utf8mb4
       GAME_MYSQL_DSN: dating:${MYSQL_PASSWORD:-local-development-only}@tcp(mysql:3306)/dating_game?parseTime=true&charset=utf8mb4
@@ -106,6 +109,31 @@ services:
     profiles: [workers]
     command: ["-f", "/app/config.yaml"]
     volumes: ["./local/configs/outbox-relay.yaml:/app/config.yaml:ro"]
+
+  chat-projector:
+    <<: [*workers, *runtime]
+    profiles: [workers]
+    command: ["-f", "/app/config.yaml"]
+    environment:
+      <<: *runtime-env
+      CHAT_CASSANDRA_HOSTS: cassandra
+      LOCAL_CHAT_ENABLED: ${LOCAL_CHAT_ENABLED:-false}
+    volumes: ["./local/configs/chat-projector.yaml:/app/config.yaml:ro"]
+
+  cassandra:
+    image: cassandra:5.0@sha256:2f273c245a9252da83fae68a926036c4ed7988c69a847c7b6e73e8f802eada31
+    profiles: [infra]
+    environment:
+      MAX_HEAP_SIZE: 512M
+      HEAP_NEWSIZE: 100M
+      JVM_EXTRA_OPTS: "-XX:ActiveProcessorCount=2"
+    volumes: ["chat-data:/var/lib/cassandra", "./local/chat:/schema:ro"]
+    networks: [platform]
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'SELECT release_version FROM system.local' >/dev/null"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
 
   notification-worker:
     <<: [*workers, *runtime]
@@ -396,6 +424,7 @@ networks:
     driver: bridge
 
 volumes:
+  chat-data:
   mysql-data:
   redis-data:
   kafka-data:

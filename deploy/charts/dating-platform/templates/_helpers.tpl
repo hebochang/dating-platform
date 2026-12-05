@@ -18,6 +18,9 @@ RPC:
 {{- if eq .name "account-rpc" }}
   MethodTimeouts:
     - {FullMethod: /dating.account.v1.AccountService/Login, Timeout: 7s}
+{{- else if eq .name "interaction-rpc" }}
+  MethodTimeouts:
+    - {FullMethod: /dating.interaction.v1.InteractionService/SendMessage, Timeout: 9s}
 {{- end }}
 Management:
   Host: 0.0.0.0

@@ -13,6 +13,7 @@ scrape_configs:
           - interaction-rpc:9393
           - verification-rpc:9393
           - outbox-relay:9393
+          - chat-projector:9393
           - notification-worker:9393
           - index-worker:9393
           - analytics-worker:9393

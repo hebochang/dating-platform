@@ -9,6 +9,8 @@ HTTP:
   TimeoutMS: 3000
 RPC:
   ListenOn: 0.0.0.0:8081
+  MethodTimeouts:
+    - {FullMethod: /dating.interaction.v1.InteractionService/SendMessage, Timeout: 9s}
 Management:
   Host: 0.0.0.0
   Port: 9091
@@ -46,7 +48,7 @@ Dependencies:
     PasswordEnv: REDIS_PASSWORD
     TLS: false
   Kafka:
-    Enabled: false
+    Enabled: ${LOCAL_CHAT_ENABLED}
     Brokers: [kafka:9092]
     Topic: dating.events
     UsernameEnv: KAFKA_USERNAME

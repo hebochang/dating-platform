@@ -1,0 +1,56 @@
+# 本地脚手架配置。外部依赖检查需要显式开启。
+Name: chat-projector
+Mode: dev
+Role: worker
+Domain: ""
+HTTP:
+  Host: 0.0.0.0
+  Port: 8080
+  TimeoutMS: 3000
+RPC:
+  ListenOn: 0.0.0.0:8081
+Management:
+  Host: 0.0.0.0
+  Port: 9091
+Log:
+  ServiceName: chat-projector
+  Mode: console
+  Level: info
+Prometheus:
+  Host: 0.0.0.0
+  Port: 9393
+  Path: /metrics
+Telemetry:
+  Endpoint: "${LOCAL_OTLP_ENDPOINT}"
+  Batcher: otlpgrpc
+  Sampler: 0.1
+Auth:
+  Issuer: 99xiangqin
+  Audience: dating-app
+  SecretEnv: APP_JWT_SECRET
+  Required: true
+Security:
+  ServiceTokenEnv: RPC_SHARED_SECRET
+  TLS:
+    Enabled: false
+Dependencies:
+  MySQL:
+    Enabled: false
+    DSNEnv: MYSQL_DSN
+    MaxOpen: 10
+    MaxIdle: 2
+  Redis:
+    Enabled: ${LOCAL_CHAT_ENABLED}
+    Address: redis:6379
+    PasswordEnv: REDIS_PASSWORD
+    TLS: false
+  Kafka:
+    Enabled: ${LOCAL_CHAT_ENABLED}
+    Brokers: [kafka:9092]
+    Topic: dating.events
+    UsernameEnv: KAFKA_USERNAME
+    PasswordEnv: KAFKA_PASSWORD
+    TLS: false
+Worker:
+  Kind: chat-projector
+  Enabled: ${LOCAL_CHAT_ENABLED}

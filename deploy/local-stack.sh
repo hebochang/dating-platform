@@ -4,6 +4,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 export DATING_APP_PORT="${DATING_APP_PORT:-18084}"
 export LOCAL_MYSQL_ENABLED=true LOCAL_REDIS_ENABLED=true LOCAL_OUTBOX_ENABLED=true
+export LOCAL_CHAT_ENABLED=true CHAT_KAFKA_BROKERS=kafka:9092
 export LOCAL_OTLP_ENDPOINT=otel-collector:4317
 export COMPOSE_PARALLEL_LIMIT="${COMPOSE_PARALLEL_LIMIT:-2}"
 compose=(docker compose --env-file deploy/.env -f deploy/compose.yaml --profile '*')
@@ -21,7 +22,10 @@ case "${1:-up}" in
     bash deploy/setup-local-env.sh
     docker info >/dev/null
     bash deploy/build-local-image.sh
-    "${compose[@]}" up -d --no-build --remove-orphans --wait --wait-timeout 180 mysql redis kafka
+    "${compose[@]}" up -d --no-build --remove-orphans --wait --wait-timeout 300 mysql redis kafka cassandra
+    "${compose[@]}" exec -T cassandra cqlsh -f /schema/local-keyspace.cql
+    "${compose[@]}" exec -T cassandra cqlsh -k dating_chat -f /schema/accept.cql
+    "${compose[@]}" exec -T cassandra cqlsh -k dating_chat -f /schema/schema.cql
     bash deploy/local/mysql/apply-migrations.sh
     "${compose[@]}" up --no-deps --no-build --exit-code-from kafka-init kafka-init
     docker compose --env-file deploy/.env -f deploy/compose.yaml --profile apps --profile workers up -d --no-build

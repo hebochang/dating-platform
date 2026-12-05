@@ -14,15 +14,15 @@ func TestLocalProcessConfigurations(t *testing.T) {
 	t.Setenv("APP_JWT_SECRET", "local-config-validation-app-secret-32-bytes")
 	t.Setenv("ADMIN_JWT_SECRET", "local-config-validation-admin-secret-32-bytes")
 	t.Setenv("RPC_SHARED_SECRET", "local-config-validation-rpc-secret-32-bytes")
-	for _, key := range []string{"LOCAL_MYSQL_ENABLED", "LOCAL_REDIS_ENABLED", "LOCAL_OUTBOX_ENABLED"} {
+	for _, key := range []string{"LOCAL_MYSQL_ENABLED", "LOCAL_REDIS_ENABLED", "LOCAL_OUTBOX_ENABLED", "LOCAL_CHAT_ENABLED"} {
 		t.Setenv(key, "false")
 	}
 	files, err := filepath.Glob("local/configs/*.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 10 {
-		t.Fatalf("want 10 process configurations, got %d", len(files))
+	if len(files) != 11 {
+		t.Fatalf("want 11 process configurations, got %d", len(files))
 	}
 	for _, path := range files {
 		t.Run(filepath.Base(path), func(t *testing.T) {

@@ -27,7 +27,7 @@ RPC_GROUPS = {
 DOMAIN_PORT = {domain: RPC[group] for group, domains in RPC_GROUPS.items() for domain in domains}
 HTTP = {"app-api": 18080, "admin-api": 18081, "ws-gateway": 18082}
 WORKERS = {"outbox-relay": "outbox", "notification-worker": "notification",
-           "index-worker": "index", "analytics-worker": "analytics"}
+           "index-worker": "index", "analytics-worker": "analytics", "chat-projector": "chat-projector"}
 NAMES = [group + "-rpc" for group in RPC] + list(HTTP) + list(WORKERS)
 CLIENT_NAMES = ["account-rpc", "interaction-rpc", "app-api", "ws-gateway"]
 # 在 RPC 拓扑变化时保持原生探测地址不变。
@@ -102,7 +102,7 @@ def config_for(name, mysql=False):
             c["Auth"] = {"Audience": "dating-admin", "SecretEnv": "ADMIN_JWT_SECRET"}
             domains = ["moderation"]
         elif name == "ws-gateway":
-            domains = ["interaction", "game"]
+            domains = ["interaction", "inbox", "game"]
         c["Backends"] = {d: {"Endpoints": [f"{HOST}:{DOMAIN_PORT[d]}"]} for d in domains}
         if name == "app-api":
             c["HTTP"]["TimeoutMS"] = 9000

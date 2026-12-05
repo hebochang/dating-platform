@@ -12,7 +12,7 @@ import (
 	"github.com/segmentio/kafka-go"
 )
 
-var topics = []string{"dating.events", "dating.notifications", "dating.search", "dating.analytics", "dating.dead-letter"}
+var topics = []string{"dating.events", "dating.notifications", "dating.search", "dating.analytics", "dating.dead-letter", "dating.chat.commands.v1", "dating.chat.accepted.v1", "dating.chat.inbox.v1"}
 
 func main() {
 	broker := flag.String("broker", "kafka:9092", "local broker bootstrap address")

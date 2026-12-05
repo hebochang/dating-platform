@@ -40,7 +40,7 @@ Dependencies:
     MaxOpen: 10
     MaxIdle: 2
   Redis:
-    Enabled: false
+    Enabled: ${LOCAL_REDIS_ENABLED}
     Address: redis:6379
     PasswordEnv: REDIS_PASSWORD
     TLS: false
@@ -55,6 +55,10 @@ Worker:
   Kind: ""
   Enabled: false
 Backends:
+  inbox:
+    Endpoints: [interaction-rpc:8081]
+    NonBlock: true
+    Timeout: 2000
   interaction:
     Endpoints: [interaction-rpc:8081]
     NonBlock: true
@@ -63,3 +67,6 @@ Backends:
     Endpoints: [interaction-rpc:8081]
     NonBlock: true
     Timeout: 2000
+
+WebSocket:
+  AllowedOrigins: ['localhost:8081', '127.0.0.1:8081']

@@ -128,7 +128,7 @@ workloads:
   ws-gateway:
     module: gateway
     role: websocket
-    backends: [interaction, game]
+    backends: [interaction, inbox, game]
     nodePool: realtime
     terminationGracePeriodSeconds: 180
     resources:
@@ -157,6 +157,13 @@ workloads:
     role: worker
     nodePool: worker
     workerKind: outbox
+    workerEnabled: false
+  chat-projector:
+    module: workers
+    role: worker
+    nodePool: worker
+    workerKind: chat-projector
+    secretName: dating-interaction-secrets
     workerEnabled: false
   notification-worker:
     module: workers

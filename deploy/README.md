@@ -134,3 +134,25 @@ Elasticsearch、ClickHouse、Flink 同时提供本地运行定义与 `infra/alic
 GitOps 示例在 `gitops/application.example.yaml`，需替换仓库地址、不可变 commit、镜像仓库和环境参数。生产部署的先后顺序为基础网络与托管数据服务、集群插件与密钥/证书、数据库迁移、业务服务、边缘入口、观测与故障演练。
 
 `addons/applications.example.yaml` 提供已固定 Helm chart 版本的 APISIX、Prometheus/Grafana、Loki、Tempo 和 OTel Argo CD Application。它们需要平台团队的 Argo CD 权限、可用存储类和对象存储配置。该扩展清单完成了 YAML 编写，未执行上游 chart 的云端安装或运行验收。Loki/Tempo 的 S3 endpoint 与 bucket 使用显式占位，需提供实际兼容存储及 Secret 后部署。
+
+## 验证 WebSocket 聊天投递
+
+完整本地环境运行 `bash deploy/local-stack.sh up`。它会初始化 Cassandra 的 `dating_chat` keyspace、创建 Kafka 主题、执行 CQL 迁移并启动 `chat-projector`。单代理 Kafka 和单节点 Cassandra 仅用于本机联调。
+
+**自建集群部署**需要先在同一地域的独立故障域放置 Kafka 和 Cassandra 副本。Kafka 三个主题为 `dating.chat.commands.v1`、`dating.chat.accepted.v1`、`dating.chat.inbox.v1`。设置副本数 3、`min.insync.replicas=2`，关闭非同步副本选主。收件箱游标使用账号所在分区的 offset，生产者的哈希算法和该主题分区数必须保持稳定。扩充分区需创建新版本主题并迁移游标。为 Cassandra 创建使用 NetworkTopologyStrategy 的 keyspace，每个活动数据中心配置三个副本，并在 `dating_chat` 执行 `local/chat/accept.cql` 和 `local/chat/schema.cql`。写入和读取使用 LOCAL_QUORUM；单地域写入部署才能沿用这一顺序和故障边界。
+
+在 Helm 环境配置中启用 Kafka、Redis、互动服务的 MySQL 依赖以及 `workloads.chat-projector.workerEnabled`。通过 `dating-interaction-secrets` 提供 `CHAT_KAFKA_BROKERS`、`CHAT_CASSANDRA_HOSTS`，以及 Cassandra 身份验证所需的 `CHAT_CASSANDRA_USER`、`CHAT_CASSANDRA_PASSWORD`、`CHAT_CASSANDRA_CA`（挂载的可信 CA 文件路径）。Kafka 配置与该 broker 列表应指向同一集群。WS 网关通过 Redis 接收账号通知，客户端使用公开的 WSS 域名。切换写入前先应用所有迁移并下线旧版互动写入实例；已有 MySQL 聊天历史继续可读。一旦启用新写入，后续启动都要启用同一 Kafka 与 Cassandra 数据集。
+
+两个 Kafka 消费组为 `dating-chat-commands-v1` 和 `dating-chat-projection-v1`。互动服务周期性检查各分区积压，达到 `CHAT_MAX_PARTITION_LAG`（默认每分区 100 万条）或无法确认进度时，客户端收到可重试错误。设置该阈值时须结合实际消息大小、峰值、磁盘余量和恢复速度。持续监控最旧未消费记录年龄、磁盘可用空间和同步副本数；日志保留期应覆盖最长故障加追平时间。运行中若消费者逼近保留期，需要延长保留并补充可用存储，直至恢复。单机测试无法验收跨故障域持久性。
+
+消息服务启动后，从 `dating-platform` 运行 `node scripts/chat-delivery-smoke.mjs`。脚本在本地栈创建两个独立的测试账号，覆盖消息发送和推送、漏确认重发、重连续传、重复发送和已读回执。测试记录保留在本地数据卷中。
+
+默认 App API 为 `http://127.0.0.1:18080`，两个设备都连接 `ws://127.0.0.1:18082/v1/ws`。如端口不同，设置 `LOCAL_CHAT_API_URL` 和 `LOCAL_CHAT_SENDER_WS`。验证跨网关时，将 `LOCAL_CHAT_RECEIVER_WS` 指向另一个网关副本。
+
+将 `LOCAL_CHAT_PROJECTOR` 设置为本地正在运行的 `chat-projector` 容器名，可以同时验证投递恢复。脚本在双方建立连接后停止该容器，确认发送方仍能收到接受结果，再启动容器并等待原消息推送到仍在线的接收方。若中途检测失败，脚本也会尝试恢复该容器。
+
+### 小规模负载探针
+
+运行 `node scripts/chat-delivery-smoke.mjs --load` 可在同一套端点上测量并行聊天。默认创建 4 对匹配账号，持续 10 秒，每秒计划发送 4 条消息。分别设置 `LOCAL_CHAT_LOAD_PAIRS`、`LOCAL_CHAT_LOAD_SECONDS`、`LOCAL_CHAT_LOAD_RATE` 可调整这些值。探针按会话轮流发送并持续确认收件。
+
+输出记录计划发送、实际发送、已接受、实际收到、重投和会话序号缺口，并提供接受和收件延迟的 P95、P99。观察窗口从发出命令起算，发送结束后再等最多 15 秒收集剩余响应和消息。探针默认连接本地端口。访问指定的其他测试端点时设置 `LOCAL_CHAT_ALLOW_REMOTE=1`。负载模式不操作容器，测试数据保留在目标环境。
