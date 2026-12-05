@@ -94,7 +94,7 @@ def check_endpoints(config):
     headers = {"Content-Type": "application/json", "Authorization": "Bearer " + bearer}
     for port in (app_port, 9080):
         status, body = fetch(port, "/v1/discovery/candidates", b"{}", headers)
-        require(status == 501 and json.loads(body)["error"]["code"] == "NOT_IMPLEMENTED",
+        require(status == 200 and isinstance(json.loads(body).get("candidates", []), list),
                 f"Discovery RPC via {port}: HTTP {status}")
     status, body = fetch(13000, "/api/health")
     require(status == 200 and json.loads(body).get("database") == "ok", "Grafana readiness")

@@ -64,9 +64,9 @@ def environment():
     return dict(os.environ, **json.loads(path.read_text()))
 
 
-def account_environment(require_wechat):
+def database_environments(require_wechat):
     # 读取 Compose 解析后的值（包括 .env 引号和 shell 覆盖）。
-    # 只返回账号服务的输入；不要把 DSN 和密钥写入 JSON 文件。
+    # DSN 和密钥只传给使用它们的进程。
     result = subprocess.run(
         ["docker", "compose", "--env-file", "deploy/.env", "-f", "deploy/compose.yaml",
          "--profile", "apps", "--profile", "infra", "config", "--format", "json", "mysql", "account-rpc"],
@@ -79,14 +79,18 @@ def account_environment(require_wechat):
     mysql = services["mysql"]["environment"]
     if require_wechat and not (account.get("WECHAT_APP_ID") and account.get("WECHAT_APP_SECRET")):
         raise RuntimeError("Set WECHAT_APP_ID and WECHAT_APP_SECRET in deploy/.env or your shell")
+    dsn = f"{mysql['MYSQL_USER']}:{mysql['MYSQL_PASSWORD']}@tcp({HOST}:13306)/"
     return {
-        "WECHAT_APP_ID": account.get("WECHAT_APP_ID", ""),
-        "WECHAT_APP_SECRET": account.get("WECHAT_APP_SECRET", ""),
-        "MYSQL_DSN": f"{mysql['MYSQL_USER']}:{mysql['MYSQL_PASSWORD']}@tcp(127.0.0.1:13306)/dating_core?parseTime=true",
+        "account-rpc": {
+            "WECHAT_APP_ID": account.get("WECHAT_APP_ID", ""),
+            "WECHAT_APP_SECRET": account.get("WECHAT_APP_SECRET", ""),
+            "MYSQL_DSN": dsn + "dating_core?parseTime=true",
+        },
+        "interaction-rpc": {"MYSQL_DSN": dsn + "dating_interaction?parseTime=true&charset=utf8mb4"},
     }
 
 
-def config_for(name, account_mysql=False):
+def config_for(name, mysql=False):
     c = {"Name": name, "Mode": "dev", "Log": {"Mode": "console", "Level": "info"},
          "Management": {"Host": HOST, "Port": READY[name]},
          "Prometheus": {"Host": HOST, "Port": METRICS[name], "Path": "/metrics"}}
@@ -110,8 +114,8 @@ def config_for(name, account_mysql=False):
         c.update(Role="rpc", Domain=domain, RPC={"ListenOn": f"{HOST}:{RPC[domain]}"})
     if name == "account-rpc":
         c["RPC"]["MethodTimeouts"] = [{"FullMethod": "/dating.account.v1.AccountService/Login", "Timeout": "7s"}]
-        if account_mysql:
-            c["Dependencies"] = {"MySQL": {"Enabled": True, "DSNEnv": "MYSQL_DSN"}}
+    if mysql and name in ("account-rpc", "interaction-rpc"):
+        c["Dependencies"] = {"MySQL": {"Enabled": True, "DSNEnv": "MYSQL_DSN"}}
     return c
 
 
@@ -134,6 +138,31 @@ def request(port, path, data=None, headers=None, timeout=3):
         return exc.code, exc.read()
 
 
+def mysql_enabled(name):
+    path = WORK / (name + ".json")
+    if not path.exists():
+        return False
+    config = json.loads(path.read_text())
+    return config.get("Dependencies", {}).get("MySQL", {}).get("Enabled", False)
+
+
+def expected_smoke_response(route, account_mysql, interaction_mysql):
+    path, domain = route["path"], route["domain"]
+    if domain == "account" or path in ("/v1/profile/update", "/v1/interaction/like"):
+        return 400, "INVALID_REQUEST"
+    if domain in ("profile", "discovery"):
+        if not account_mysql:
+            return 503, "UNAVAILABLE"
+        return (404, "NOT_FOUND") if domain == "profile" else (200, None)
+    if domain in ("interaction", "inbox"):
+        if not interaction_mysql:
+            return 503, "UNAVAILABLE"
+        if path in ("/v1/interaction/likes", "/v1/interaction/matches", "/v1/inbox/conversations"):
+            return 200, None
+        return 400, "INVALID_REQUEST"
+    return 501, "NOT_IMPLEMENTED"
+
+
 def smoke(env, names=NAMES):
     for name in names:
         status, body = request(READY[name], "/readyz")
@@ -144,27 +173,33 @@ def smoke(env, names=NAMES):
         domains = {domain for group, domains in RPC_GROUPS.items()
                    if group + "-rpc" in names for domain in domains}
         routes = [r for r in routes if r["domain"] in domains and not r.get("admin")]
+    account_mysql = mysql_enabled("account-rpc")
+    interaction_mysql = mysql_enabled("interaction-rpc")
     for route in routes:
         admin = route.get("admin", False)
         port = HTTP["admin-api" if admin else "app-api"]
         headers = {"Content-Type": "application/json", "Idempotency-Key": "smoke-" + secrets.token_hex(6)}
+        data = b'{"direction":"incoming"}' if route["path"] == "/v1/interaction/likes" else b"{}"
         if not route.get("public", False):
-            status, _ = request(port, route["path"], b"{}", headers)
+            status, _ = request(port, route["path"], data, headers)
             if status != 401:
                 raise RuntimeError(f"{route['path']} unauthenticated: {status}")
             headers["Authorization"] = "Bearer " + token(env, admin)
-        status, body = request(port, route["path"], b"{}", headers)
-        expected = (400, "INVALID_REQUEST") if route["domain"] == "account" else (501, "NOT_IMPLEMENTED")
-        if (status, json.loads(body)["error"]["code"]) != expected:
-            raise RuntimeError(f"{route['path']} expected {expected}, got {status}")
+        status, body = request(port, route["path"], data, headers)
+        expected = expected_smoke_response(route, account_mysql, interaction_mysql)
+        actual = status, json.loads(body).get("error", {}).get("code")
+        if actual != expected:
+            raise RuntimeError(f"{route['path']} expected {expected}, got {actual}")
     status, body = request(METRICS["app-api"], "/metrics")
     if status != 200 or b"go_goroutines" not in body:
         raise RuntimeError("Prometheus endpoint unavailable")
     if shutil.which("node"):
         version = subprocess.check_output(["node", "-p", "typeof WebSocket"], text=True).strip()
         if version == "function":
+            socket_env = dict(env, LOCAL_TEST_TOKEN=token(env),
+                              LOCAL_EXPECT_CHAT_UNAVAILABLE="0" if interaction_mysql else "1")
             subprocess.run(["node", ROOT / "scripts/socket-smoke.mjs"],
-                           env=dict(env, LOCAL_TEST_TOKEN=token(env)), check=True, timeout=15)
+                           env=socket_env, check=True, timeout=15)
     print(f"{len(names)} services ready; {len(routes)} RPC-backed routes, JWT checks and metrics passed.", flush=True)
 
 
@@ -183,14 +218,14 @@ def start(env, verify=False, names=NAMES):
                 except OSError as exc:
                     raise RuntimeError(f"{name}: {HOST}:{port} already in use") from exc
     require_wechat = env.get("DATING_WECHAT_LOGIN") == "1"
-    account_env = account_environment(require_wechat) if require_wechat or env.get("DATING_ACCOUNT_MYSQL") == "1" else {}
+    database_env = database_environments(require_wechat) if require_wechat or env.get("DATING_ACCOUNT_MYSQL") == "1" else {}
     common_env = {key: value for key, value in env.items() if key not in ("WECHAT_APP_ID", "WECHAT_APP_SECRET")}
     processes = {}
     try:
         for name in names:
             path = WORK / (name + ".json")
-            path.write_text(json.dumps(config_for(name, account_mysql=bool(account_env)), indent=2))
-            child_env = dict(common_env, **account_env) if name == "account-rpc" else common_env
+            path.write_text(json.dumps(config_for(name, mysql=name in database_env), indent=2))
+            child_env = dict(common_env, **database_env.get(name, {}))
             with (WORK / (name + ".log")).open("wb") as log:
                 processes[name] = subprocess.Popen([binary_for(name), "-f", path], cwd=ROOT, env=child_env,
                                                     stdout=log, stderr=log, start_new_session=True)
